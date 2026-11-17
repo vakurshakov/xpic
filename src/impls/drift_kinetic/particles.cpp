@@ -2,6 +2,7 @@
 
 #include "src/algorithms/drift_kinetic_push.h"
 #include "src/algorithms/implicit_drift_kinetic.h"
+#include "src/algorithms/mass_matrix.h"
 #include "src/impls/drift_kinetic/simulation.h"
 #include "src/utils/profiler.h"
 #include "src/utils/utils.h"
@@ -34,6 +35,8 @@ PetscErrorCode Particles::initialize()
   PetscCall(storage.register_previous("p"));
   PetscCall(storage.register_previous("p_parallel"));
   PetscCall(storage.register_previous("mu_p"));
+  if (MassMatrix::requested())
+    PetscCall(storage.register_attribute("response", 9));
   PetscCall(storage.commit_attributes());
 
   PetscCall(DMCreateGlobalVector(da, &M));
@@ -70,6 +73,7 @@ PetscErrorCode Particles::form_iteration()
   PetscCall(storage.get_previous(f));
   const DkPointArrays arrays(f);
   const DkPointArrays arrays_prev(f, "_prev");
+  PetscReal* response_arr = f.data.contains("response") ? f["response"] : nullptr;
 
   // Failed trial pushes are expected, they are bisected or counted as invalid
   // particles by `PushStatistics::finish()`, so they are not printed.
@@ -92,13 +96,16 @@ PetscErrorCode Particles::form_iteration()
       });
 
     AdaptiveSubstepping substeps(dt, q * mpw, mpw,
-      substepping ? max_substep_depth : 0, stats, phase_push, phase_decompose);
+      substepping ? max_substep_depth : 0, stats, phase_push, phase_decompose,
+      response_arr != nullptr);
 #pragma omp for schedule(static)
     for (PetscInt i = 0; i < f.size; i++) {
       PointByField current = arrays.load(i);
       const PointByField previous = arrays_prev.load(i);
       substeps.process(current, previous, push, util);
       arrays.store(i, current);
+      if (response_arr)
+        std::copy_n(substeps.get_response(), 9, response_arr + 9 * i);
     }
   }
   PetscCall(PetscPopErrorHandler());

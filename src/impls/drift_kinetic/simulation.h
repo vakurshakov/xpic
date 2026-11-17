@@ -4,9 +4,10 @@
 #include <petscsnes.h>
 
 #include "src/interfaces/simulation.h"
-#include "src/utils/configuration.h"
+#include "src/algorithms/mass_matrix.h"
 #include "src/impls/drift_kinetic/diagnostic.h"
 #include "src/impls/drift_kinetic/particles.h"
+#include "src/utils/configuration.h"
 
 namespace drift_kinetic {
 
@@ -55,6 +56,8 @@ protected:
   PetscErrorCode from_snes(Vec v, Vec vE, Vec vB);
   PetscErrorCode to_snes(Vec vE, Vec vB, Vec v);
 
+  static PetscErrorCode form_preconditioned_step(SNES npc, Vec vx);
+
   Vec B_hk;  // Midpoint magnetic field iterate.
   Vec E_hk;  // Midpoint electric field iterate.
 
@@ -80,6 +83,9 @@ protected:
   PetscInt stage_form_function;
 
   PetscReal a_MB0 = 0;  // (M * B) at the particle push, for `EnergyConservation`.
+
+  MassMatrix mass_matrix;               // Shell right preconditioner of `snes`.
+  bool mass_matrix_is_current = false;  // L is formed at this time step.
 
   friend class EnergyConservation;
   friend class ConvergenceHistory;

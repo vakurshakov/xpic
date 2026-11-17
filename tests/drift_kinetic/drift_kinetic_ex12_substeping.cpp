@@ -78,7 +78,7 @@ PetscErrorCode run_case(bool oscillator, PetscInt depth)
   PetscCall(Profiler::register_event("push", &phase_push));
   PetscCall(Profiler::register_event("decompose", &phase_decompose));
   AdaptiveSubstepping substeps(
-    1, 1, 1, depth, stats, phase_push, phase_decompose);
+    1, 1, 1, depth, stats, phase_push, phase_decompose, false);
   substeps.process(result, initial, push, util);
 
   PetscCheck(stats.invalid_particles == 0, PETSC_COMM_WORLD, PETSC_ERR_PLIB,

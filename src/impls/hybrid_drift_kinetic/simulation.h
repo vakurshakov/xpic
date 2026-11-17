@@ -12,7 +12,6 @@ namespace hybrid_drift_kinetic {
 class Simulation : public drift_kinetic::Simulation {
 public:
   Simulation() = default;
-  PetscErrorCode finalize() override;
 
   std::vector<std::shared_ptr<Particles>> kinetic_particles_;
 
@@ -23,23 +22,6 @@ protected:
 
   PetscErrorCode init_particle_sorts() override;
   PetscErrorCode init_diagnostics() override;
-
-  PetscErrorCode init_preconditioner();
-  static PetscErrorCode form_preconditioned_step(SNES npc, Vec vx);
-  PetscErrorCode form_mass_matrix();
-  PetscErrorCode check_response();
-
-  // `"FieldPreconditioner": "mass_matrix"`, see field_preconditioner.md
-  bool use_mass_matrix = false;
-  PetscBool mass_matrix_every_iteration =
-    PETSC_FALSE;  // `-npc_mass_matrix_every_iteration`.
-  PetscBool mass_matrix_check = PETSC_FALSE;  // `-npc_mass_matrix_check`.
-  bool mass_matrix_is_current = false;        // Assembled at this time step.
-  SNES npc;                      // Shell right preconditioner of `snes`.
-  KSP ksp;                       // Solver of the linearized Maxwell equations.
-  Mat matL;                      // Mass matrix dt/2 dJ/dE.
-  Mat matA = nullptr;            // matM + matL.
-  std::vector<PetscReal> coo_v;  // Values of `matL`, blocks by cells.
 
   friend class EnergyConservation;
 };

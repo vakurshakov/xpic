@@ -92,6 +92,13 @@ PetscErrorCode Simulation::initialize_implementation()
     substepping, max_depth, fail_on_accepted_push_nonconvergence);
 
   PetscCall(init_diagnostics());
+
+  // The field iteration is preconditioned by the linearized Maxwell equations
+  // with the mass matrix of the particles.
+  if (MassMatrix::requested()) {
+    PetscCall(mass_matrix.initialize(da, world, matM));
+    PetscCall(mass_matrix.set_preconditioner(snes, this, form_preconditioned_step));
+  }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -129,6 +136,7 @@ PetscErrorCode Simulation::add_drift_kinetic_sort(
 PetscErrorCode Simulation::finalize()
 {
   PetscFunctionBeginUser;
+  PetscCall(mass_matrix.finalize());
   PetscCall(interfaces::Simulation::finalize());
 
   PetscCall(VecDestroy(&M));
@@ -201,6 +209,7 @@ PetscErrorCode Simulation::prepare_particles()
   PetscFunctionBeginUser;
   for (auto& sort : particles_)
     PetscCall(sort->prepare_storage());
+  mass_matrix_is_current = false;
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -388,6 +397,69 @@ PetscErrorCode Simulation::to_snes(Vec vE, Vec vB, Vec v)
   PetscCall(DMDAVecRestoreArrayDOFWrite(da_EB, v, &arr_v));
   PetscCall(DMDAVecRestoreArrayRead(da, vE, &E_arr));
   PetscCall(DMDAVecRestoreArrayRead(da, vB, &B_arr));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+// Shell solve of `npc`: one preconditioned step x <- x + dx, where dx solves
+// the linearized equations F(x) + F'(x) dx = 0 with F' replaced by
+// P = (matM + L in E, rot in B). On entry the function of `npc` holds F(x),
+// set by `SNESNGMRES` or the quasi-Newton solve of `MassMatrix`; on exit it
+// holds the exact F of the new x, which `SNESNGMRES` takes as F(x^M).
+PetscErrorCode Simulation::form_preconditioned_step(SNES npc, Vec vx)
+{
+  PetscFunctionBeginUser;
+  Simulation* simulation;
+  PetscCall(SNESShellGetContext(npc, &simulation));
+  Simulation& s = *simulation;
+
+  Vec vf, F_E, F_B, rhs, dE;
+  PetscCall(SNESGetFunction(npc, &vf, nullptr, nullptr));
+  PetscCall(DMGetGlobalVector(s.da, &F_E));
+  PetscCall(DMGetGlobalVector(s.da, &F_B));
+  PetscCall(DMGetGlobalVector(s.da, &rhs));
+  PetscCall(DMGetGlobalVector(s.da, &dE));
+
+  PetscCall(s.from_snes(vx, s.E_hk, s.B_hk));
+  PetscCall(s.from_snes(vf, F_E, F_B));
+
+  // L at the step midpoints with the tensors of the last push.
+  if (!s.mass_matrix_is_current || s.mass_matrix.forms_every_iteration()) {
+    PetscCall(s.mass_matrix.form(s.interfaces::Simulation::particles_));
+    s.mass_matrix_is_current = true;
+
+    if (s.mass_matrix.checks_response()) {
+      // The current J + rot M of F(E).
+      auto form_current = [&]
+      {
+        PetscFunctionBeginUser;
+        PetscCall(s.form_current());
+        PetscCall(MatMultAdd(s.rotB, s.M, s.J, s.J));
+        PetscFunctionReturn(PETSC_SUCCESS);
+      };
+      PetscCall(s.mass_matrix.check_response(s.E_hk, s.J, form_current));
+    }
+  }
+
+  // (I + dt^2/4 rotB rotE + L) dE = -F(E) - dt/2 rotB F(B)
+  PetscCall(MatMult(s.rotB, F_B, rhs));
+  PetscCall(VecScale(rhs, -0.5 * dt));
+  PetscCall(VecAXPY(rhs, -1, F_E));
+
+  PetscCall(s.mass_matrix.solve(rhs, dE));
+
+  // dB = -F(B) - dt/2 rotE dE
+  PetscCall(VecAXPY(s.E_hk, 1, dE));
+  PetscCall(MatMult(s.rotE, dE, s.rE));
+  PetscCall(VecAXPY(s.B_hk, -1, F_B));
+  PetscCall(VecAXPY(s.B_hk, -0.5 * dt, s.rE));
+  PetscCall(s.to_snes(s.E_hk, s.B_hk, vx));
+
+  PetscCall(DMRestoreGlobalVector(s.da, &F_E));
+  PetscCall(DMRestoreGlobalVector(s.da, &F_B));
+  PetscCall(DMRestoreGlobalVector(s.da, &rhs));
+  PetscCall(DMRestoreGlobalVector(s.da, &dE));
+
+  PetscCall(SNESComputeFunction(npc, vx, vf));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

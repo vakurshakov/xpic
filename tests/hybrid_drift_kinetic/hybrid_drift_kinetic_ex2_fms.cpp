@@ -36,7 +36,6 @@ int main(int argc, char** argv)
 {
   PetscFunctionBeginUser;
   PetscCall(PetscInitialize(&argc, &argv, nullptr, help));
-  PetscCall(PetscOptionsSetValue(nullptr, "-npc_mass_matrix_every_iteration", "true"));
 
   overwrite_config();
   Configuration::save(get_out_dir(__FILE__));
@@ -74,7 +73,10 @@ void overwrite_config()
     {"Simulation", "hybrid_drift_kinetic"},
     {"OutputDirectory", get_out_dir(__FILE__)},
     {"DriftKineticPush", {{"coord_is_gc", true}, {"substepping", true}}},
-    {"FieldPreconditioner", "mass_matrix"},
+    {
+      "FieldSolver",
+      {{"preconditioner", {{"name", "mass_matrix"}, {"every_iteration", true}}}},
+    },
     {
       "Geometry",
       {

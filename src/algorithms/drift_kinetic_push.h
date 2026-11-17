@@ -40,6 +40,11 @@ public:
   /// separately by `has_converged()`.
   PetscErrorCode process(PetscReal dt, PointByField& pn, const PointByField& p0);
 
+  /// @brief Adds dt/2 q_p dV/dE of the last `process(dt)` for the frozen
+  /// positions, the contribution of the step to T_p = dt/2 dJ_p/dE of the mass
+  /// matrix; V is the guiding center velocity, q_p the macro-particle charge.
+  void add_response(PetscReal dt, PetscReal q_p, PetscReal T[3][3]) const;
+
 private:
   PetscErrorCode process_picard(
     PetscReal dt, PointByField& pn, const PointByField& p0);

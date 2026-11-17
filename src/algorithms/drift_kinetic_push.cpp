@@ -70,6 +70,35 @@ PetscErrorCode DriftKineticPush::process(
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+// With `F_eff = q E - mu gradB` and `B_eff = lenB b + V_par kappa`, where
+// kappa = rotB / qm, V_par depends on E by dV_par = dt/2 F_eff b_eff / m, so
+// dV_par = dt/2 qm (b_eff, dE) / gamma, and
+// dV = u dV_par + dE x b / lenB_eff, u = dV / dV_par.
+void DriftKineticPush::add_response(
+  PetscReal dt, PetscReal q_p, PetscReal T[3][3]) const
+{
+  const PetscReal weight = 0.5 * dt * q_p;
+  const Vector3R kappa = rotB / qm;
+  const PetscReal b_kappa = b.dot(kappa);
+  const Vector3R db_eff = (kappa - b_kappa * b_eff) / lenB_eff;  // By V_par.
+  const PetscReal gamma = 1 - 0.5 * dt * F_eff.dot(db_eff) / mp;
+  const Vector3R u = b_eff + V_par * db_eff -
+    F_eff.cross(b) * (b_kappa / (qm * mp * POW2(lenB_eff)));
+
+  const Vector3R a = (weight * 0.5 * dt * qm / gamma) * u;
+  const Vector3R c = (weight / lenB_eff) * b;
+  for (PetscInt i = 0; i < 3; i++)
+    for (PetscInt j = 0; j < 3; j++)
+      T[i][j] += a[i] * b_eff[j];
+
+  T[X][Y] += c[Z];
+  T[X][Z] -= c[Y];
+  T[Y][X] -= c[Z];
+  T[Y][Z] += c[X];
+  T[Z][X] += c[Y];
+  T[Z][Y] -= c[X];
+}
+
 // Sequential Picard: the parallel velocity is updated first, then the drift
 // velocity with the new `V_par` (fields at the previous position) moves `r`.
 PetscErrorCode DriftKineticPush::process_picard(

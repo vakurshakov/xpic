@@ -4,6 +4,7 @@
 #include <petscsnes.h>
 
 #include "src/interfaces/simulation.h"
+#include "src/algorithms/mass_matrix.h"
 #include "src/diagnostics/table_diagnostic.h"
 #include "src/impls/eccapfim/particles.h"
 
@@ -11,7 +12,10 @@
 
 namespace eccapfim {
 
-#define SNES_ITERATE_B       0
+#define SNES_ITERATE_B 0
+
+/// @todo Remove `SNES_PRECONDITIONING` with `form_prediction()`, `mat_mult()`
+/// and their storage, superseded by the mass matrix preconditioner.
 #define SNES_PRECONDITIONING 0
 
 class Simulation : public interfaces::Simulation {
@@ -35,6 +39,8 @@ private:
 
   PetscErrorCode init_snes();
   PetscErrorCode init_log();
+
+  static PetscErrorCode form_preconditioned_step(SNES npc, Vec vx);
 
   // Iterative solution procedures
   PetscErrorCode init_iteration();
@@ -80,7 +86,10 @@ private:
   Vec E_hk;
   Vec B_hk;
 
-  // Simplified matrix storage, used for preconditioning if needed
+  MassMatrix mass_matrix;               // Shell right preconditioner of `snes`.
+  bool mass_matrix_is_current = false;  // L is formed at this time step.
+
+  // Simplified matrix storage of `SNES_PRECONDITIONING`, see the @todo above
   SNES npc;
   KSP ksp;
   DM nda;

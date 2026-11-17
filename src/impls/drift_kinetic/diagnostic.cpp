@@ -358,6 +358,11 @@ PetscErrorCode ConvergenceHistory::add_columns(PetscInt t)
     add(width("PushLeafFailures_"), title("PushLeafFailures_"), "{:d}",
       initial ? 0 : sort->get_push_leaf_failures());
   }
+
+  const MassMatrix& mass_matrix = simulation.mass_matrix;
+  if (mass_matrix.checks_response())
+    add(13, "MassMatrixErr", "{: .6e}",
+      initial ? 0 : mass_matrix.get_response_error());
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

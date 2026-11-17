@@ -51,3 +51,24 @@ foreach(level smoke sanity regression)
 endforeach()
 
 set_property(TEST ${regression_tests} PROPERTY DEPENDS "${smoke_tests};${sanity_tests}")
+
+# The mass matrix preconditioner needs `-snes_anderson_beta 1` (the default):
+# with damping Anderson mixes the preconditioned point but keeps its function.
+set(test eccapfim_ex5)
+set(npc_opt
+    -snes_type anderson
+    -snes_anderson_m 40
+    -snes_anderson_restart 40
+    -snes_atol 1e-10
+    -snes_rtol 1e-10
+    -snes_stol 1e-6
+    -snes_max_it 35
+)
+add_executable(${test}.out ${test}.cpp)
+target_link_libraries(${test}.out ${PROJECT_NAME})
+add_test(NAME ${test} COMMAND mpiexec -np 1 ./${test}.out ${npc_opt})
+set_property(TEST ${test} PROPERTY LABELS sanity impls eccapfim)
+set_property(TEST ${test} PROPERTY RESOURCE_LOCK ${test})
+add_test(NAME ${test}_mpi_x2 COMMAND mpiexec -np 2 ./${test}.out ${npc_opt} -da_processors_x 2)
+set_property(TEST ${test}_mpi_x2 PROPERTY LABELS sanity impls eccapfim mpi)
+set_property(TEST ${test}_mpi_x2 PROPERTY RESOURCE_LOCK ${test})

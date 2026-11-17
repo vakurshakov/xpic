@@ -66,6 +66,17 @@ PetscErrorCode Simulation::init_snes()
   PetscCall(DMCreateGlobalVector(da, &sol));
 #endif
 
+  // The field iteration is preconditioned by the linearized equation of E,
+  // with B eliminated by the Faraday law, and the mass matrix of the particles.
+  // `SNESSetUp()` passes the function to `npc`, so it is set before.
+  if (MassMatrix::requested()) {
+    PetscCheck(!SNES_ITERATE_B && !SNES_PRECONDITIONING, PETSC_COMM_WORLD, PETSC_ERR_ARG_WRONGSTATE,
+      "Mass matrix preconditioner requires SNES_ITERATE_B 0 and SNES_PRECONDITIONING 0");
+
+    PetscCall(mass_matrix.initialize(da, world, matM));
+    PetscCall(mass_matrix.set_preconditioner(snes, this, form_preconditioned_step));
+  }
+
   PetscCall(SNESSetSolution(snes, sol));
   PetscCall(SNESSetUp(snes));
 
@@ -110,9 +121,61 @@ PetscErrorCode Simulation::init_log()
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+// Shell solve of `npc`: one Newton step x <- x + dx of F(E) with the Jacobian
+// matM + dt/2 dJ/dE replaced by matM + L. On entry the function of `npc`
+// holds F(x), set by `SNESNGMRES`, `SNESANDERSON` or the quasi-Newton solve
+// of `MassMatrix`; on exit it holds F of the new x. With `SNESANDERSON`,
+// `-snes_anderson_beta` must stay 1, otherwise the new x is mixed with the old
+// one while F is kept.
+PetscErrorCode Simulation::form_preconditioned_step(SNES npc, Vec vx)
+{
+  PetscFunctionBeginUser;
+  Simulation* simulation;
+  PetscCall(SNESShellGetContext(npc, &simulation));
+  Simulation& s = *simulation;
+
+  Vec vf, rhs, dE;
+  PetscCall(SNESGetFunction(npc, &vf, nullptr, nullptr));
+  PetscCall(DMGetGlobalVector(s.da, &rhs));
+  PetscCall(DMGetGlobalVector(s.da, &dE));
+
+  // L at the step midpoints with the tensors of the last push.
+  if (!s.mass_matrix_is_current || s.mass_matrix.forms_every_iteration()) {
+    PetscCall(s.mass_matrix.form(s.interfaces::Simulation::particles_));
+    s.mass_matrix_is_current = true;
+
+    if (s.mass_matrix.checks_response()) {
+      // `E_hk` is the iterate x of the check.
+      auto form_current = [&]
+      {
+        PetscFunctionBeginUser;
+        PetscCall(DMGlobalToLocal(s.da, s.E_hk, INSERT_VALUES, s.E_loc));
+        PetscCall(s.clear_sources());
+        PetscCall(s.form_current());
+        PetscFunctionReturn(PETSC_SUCCESS);
+      };
+      PetscCall(s.decomp_snes(s.E_hk, s.B_hk, vx));
+      PetscCall(s.mass_matrix.check_response(s.E_hk, s.J, form_current));
+    }
+  }
+
+  // (matM + L) dE = -F(E)
+  PetscCall(VecCopy(vf, rhs));
+  PetscCall(VecScale(rhs, -1));
+  PetscCall(s.mass_matrix.solve(rhs, dE));
+  PetscCall(VecAXPY(vx, 1, dE));
+
+  PetscCall(DMRestoreGlobalVector(s.da, &rhs));
+  PetscCall(DMRestoreGlobalVector(s.da, &dE));
+
+  PetscCall(SNESComputeFunction(npc, vx, vf));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 PetscErrorCode Simulation::finalize()
 {
   PetscFunctionBeginUser;
+  PetscCall(mass_matrix.finalize());
   PetscCall(interfaces::Simulation::finalize());
 
   PetscCall(SNESDestroy(&snes));
@@ -154,6 +217,7 @@ PetscErrorCode Simulation::init_iteration()
   PetscFunctionBeginUser;
   for (auto& sort : particles_)
     PetscCall(sort->prepare_storage());
+  mass_matrix_is_current = false;
 
   // Solution is initialized with guess before it is passed into `SNESSolve()`.
   // The simplest choice is: (E^{n+1/2, k=0}, B^{n+1/2, k=0}) = (E^{n}, B^{n}).
@@ -573,6 +637,10 @@ PetscErrorCode ConvergenceHistory::add_columns(PetscInt t)
     add(8, "AvgTC_" + name, "{:.3f}", atc);
     add(8, "MaxTC_" + name, "{:3d}", mtc);
   }
+
+  const MassMatrix& mass_matrix = simulation.mass_matrix;
+  if (mass_matrix.checks_response())
+    add(13, "MassMatrixErr", "{: .6e}", mass_matrix.get_response_error());
 
   add_separator();
 

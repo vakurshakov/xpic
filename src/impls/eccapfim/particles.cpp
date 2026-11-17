@@ -3,6 +3,7 @@
 #include "src/interfaces/simulation.h"
 #include "src/algorithms/crank_nicolson_push.h"
 #include "src/algorithms/implicit_esirkepov.h"
+#include "src/algorithms/mass_matrix.h"
 #include "src/utils/profiler.h"
 
 namespace eccapfim {
@@ -23,6 +24,8 @@ PetscErrorCode Particles::initialize()
   PetscCall(storage.register_attribute("p", 3));
   PetscCall(storage.register_previous("r"));
   PetscCall(storage.register_previous("p"));
+  if (MassMatrix::requested())
+    PetscCall(storage.register_attribute("response", 9));
   PetscCall(storage.commit_attributes());
 
   // `push` is the update of a Crank-Nicolson iteration, without `set_fields()`
@@ -186,6 +189,7 @@ PetscErrorCode Particles::form_iteration()
   PetscCall(storage.get_previous(f));
   const PointArrays arrays(f);
   const PointArrays arrays_prev(f, "_prev");
+  PetscReal* response_arr = f.data.contains("response") ? f["response"] : nullptr;
 
 #pragma omp parallel reduction(+ : avgit, avgcell), reduction(max : maxcell)
   {
@@ -195,6 +199,13 @@ PetscErrorCode Particles::form_iteration()
     for (PetscInt i = 0; i < f.size; i++) {
       Point curr = arrays_prev.load(i);
       Point tmp = curr;
+
+      // dt/2 dJ/dE summed over the substeps for the frozen positions.
+      PetscReal(*response_p)[3] = nullptr;
+      if (response_arr) {
+        response_p = reinterpret_cast<PetscReal(*)[3]>(response_arr + 9 * i);
+        std::fill_n(response_arr + 9 * i, 9, 0);
+      }
 
       PetscReal tau = 0, dtau = 0, dtx, dty, dtz;
 
@@ -268,6 +279,9 @@ PetscErrorCode Particles::form_iteration()
           set_fields();
           rn = get_residue();
         }
+
+        if (response_p)
+          add_crank_nicolson_response(B_p, q / m, dtau, q * mpw, response_p);
 
         avgit += (PetscReal)it / size;
         avgcell += (PetscReal)(coords.size() - 1) / size;
