@@ -71,6 +71,9 @@ PetscErrorCode Particles::form_iteration()
   const DkPointArrays arrays(f);
   const DkPointArrays arrays_prev(f, "_prev");
 
+  // Failed trial pushes are expected, they are bisected or counted as invalid
+  // particles by `PushStatistics::finish()`, so they are not printed.
+  PetscCall(PetscPushErrorHandler(PetscReturnErrorHandler, nullptr));
 #pragma omp parallel reduction(drift_kinetic_stats : stats)
   {
     DriftKineticPush push(q / m, m);
@@ -98,6 +101,7 @@ PetscErrorCode Particles::form_iteration()
       arrays.store(i, current);
     }
   }
+  PetscCall(PetscPopErrorHandler());
 
   PetscCall(Profiler::flush());
   PetscCall(storage.restore_attributes(f));

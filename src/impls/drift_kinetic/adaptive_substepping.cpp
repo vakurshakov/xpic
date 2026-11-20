@@ -140,10 +140,10 @@ bool AdaptiveSubstepping::advance(PetscReal begin, PetscReal end,
     std::isfinite(push.get_FRk()) && std::isfinite(push.get_FVk());
   for (Axis a : {X, Y, Z})
     valid = valid && std::isfinite(finish.r[a]);
-  if (!valid)
-    return false;
 
-  if (!converged && depth < max_depth) {
+  // A diverging Picard iterate may leave the stencil, it is bisected as a
+  // nonconverged one.
+  if ((!valid || !converged) && depth < max_depth) {
     const PetscReal half = begin + 0.5 * (end - begin);
     if (!(begin < half && half < end))
       return false;
@@ -154,6 +154,8 @@ bool AdaptiveSubstepping::advance(PetscReal begin, PetscReal end,
     finish = mid;
     return advance(half, end, finish, mid, depth + 1, push, util, step);
   }
+  if (!valid)
+    return false;
 
   if (!converged) {
     step.leaf_failures++;
