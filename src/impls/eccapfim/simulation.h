@@ -14,10 +14,6 @@ namespace eccapfim {
 
 #define SNES_ITERATE_B 0
 
-/// @todo Remove `SNES_PRECONDITIONING` with `form_prediction()`, `mat_mult()`
-/// and their storage, superseded by the mass matrix preconditioner.
-#define SNES_PRECONDITIONING 0
-
 class Simulation : public interfaces::Simulation {
 public:
   Simulation() = default;
@@ -48,9 +44,6 @@ private:
   PetscErrorCode calc_iteration();
   PetscErrorCode after_iteration();
 
-  static PetscErrorCode form_prediction(SNES npc, Vec x);
-  PetscErrorCode impl_form_prediction(Vec vx);
-
   /**
    * @brief Evaluates nonlinear function F(x^k), namely the system of
    * Maxwell's equations on E^{n+1/2,k}, B^{n+1/2,k}. This is a main
@@ -63,9 +56,6 @@ private:
    */
   static PetscErrorCode form_iteration(SNES snes, Vec x, Vec f, void* ctx);
   PetscErrorCode impl_form_iteration(Vec x, Vec f);
-
-  static PetscErrorCode mat_mult(Mat mat, Vec x, Vec y);
-  PetscErrorCode impl_mat_mult(Vec x, Vec y);
 
   PetscErrorCode clear_sources();
   PetscErrorCode form_current();
@@ -89,32 +79,14 @@ private:
   MassMatrix mass_matrix;               // Shell right preconditioner of `snes`.
   bool mass_matrix_is_current = false;  // L is formed at this time step.
 
-  // Simplified matrix storage of `SNES_PRECONDITIONING`, see the @todo above
-  SNES npc;
-  KSP ksp;
-  DM nda;
-  Vec nsol;
-
-  Vec I;
-  Vec I_loc;
-  PetscReal**** I_arr;
-
-  Vec nLv;
-  Vec nLv_loc;
-  PetscReal**** nLv_arr;
-
-  Mat nLm;
-
   std::vector<PetscReal> conv_hist;
 
   // Profiler handles
   PetscInt stage_form_current;
   PetscInt stage_form_function;
   PetscInt event_clear_sources;
-  PetscInt event_form_precond;
   PetscInt event_comp_snes;
   PetscInt event_decomp_snes;
-  PetscInt event_mat_mult;
 
 
   friend class ConvergenceHistory;

@@ -18,7 +18,6 @@ public:
 
   PetscErrorCode prepare_storage();
 
-  PetscErrorCode form_prediction(PetscReal**** I_arr, PetscReal**** L_arr);
   PetscErrorCode form_iteration();
 
   PetscReal get_average_iteration_number() const;
