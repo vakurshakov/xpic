@@ -322,8 +322,7 @@ PetscErrorCode EnergyConservation::fill_energy_cons(PetscInt t)
   // Discrete particle energy balance, kin_max in drift_kinetic_eng.tex.
   const PetscReal balance = kinetic_change + dMB - dEJ;
   const std::string title = "dK+dMB-dEJ";
-  energy_cons.add(
-    std::max<PetscInt>(13, title.size()), title, "{: .6e}", balance);
+  energy_cons.add(std::max<PetscInt>(13, title.size()), title, "{: .6e}", balance);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
