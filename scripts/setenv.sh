@@ -21,6 +21,9 @@ export MPI_DIR="${MPI_DIR:-${mpicxx:+$(dirname "$(dirname "$mpicxx")")}}"
 export JSON_DIR="${JSON_DIR:-./external/json}"
 export PETSC_DIR="${PETSC_DIR:-./external/petsc}"
 
+# hwloc's GL plugin queries the X server on $DISPLAY during MPI_Init and hangs if it does not answer.
+export HWLOC_COMPONENTS="${HWLOC_COMPONENTS:--gl}"
+
 [[ -n "$GCC_DIR" ]] && export GCC_DIR
 
 unset scripts_dir stack mpicxx
