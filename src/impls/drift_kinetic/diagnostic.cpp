@@ -292,6 +292,16 @@ EnergyConservation::EnergyConservation(const Simulation& simulation)
 {
 }
 
+PetscErrorCode EnergyConservation::calculate_field_change()
+{
+  PetscFunctionBeginUser;
+  PetscCall(::Energy::calculate_field_change());
+  // B0 may carry a perturbation with rot B0 != 0, then B0.dB does not vanish
+  // on the grid and only the full field closes the balance.
+  dB = dB_total;
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 PetscErrorCode EnergyConservation::fill_energy_cons(PetscInt t)
 {
   PetscFunctionBeginUser;
@@ -312,7 +322,8 @@ PetscErrorCode EnergyConservation::fill_energy_cons(PetscInt t)
   // Discrete particle energy balance, kin_max in drift_kinetic_eng.tex.
   const PetscReal balance = kinetic_change + dMB - dEJ;
   const std::string title = "dK+dMB-dEJ";
-  energy_cons.add(std::max<PetscInt>(13, title.size()), title, "{: .6e}", balance);
+  energy_cons.add(
+    std::max<PetscInt>(13, title.size()), title, "{: .6e}", balance);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

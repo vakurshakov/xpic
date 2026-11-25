@@ -71,6 +71,7 @@ public:
   EnergyConservation(const Simulation& simulation);
 
 protected:
+  PetscErrorCode calculate_field_change() override;
   PetscErrorCode fill_energy_cons(PetscInt t) override;
 
   const Simulation& dk_simulation;
