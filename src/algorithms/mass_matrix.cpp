@@ -162,6 +162,22 @@ PetscErrorCode MassMatrix::initialize(DM da, const World& world, Mat matM)
   PetscCall(KSPCreate(PETSC_COMM_WORLD, &ksp));
   PetscCall(KSPSetOptionsPrefix(ksp, "npc_"));
   PetscCall(KSPSetType(ksp, KSPGMRES));
+
+  // ILU(0) of matA breaks down at c dt / dx >> 1 unless the non-positive
+  // pivots are shifted, in parallel it factors the blocks of block Jacobi.
+  // The type is set, so that the options of the factorization are read.
+  PetscMPIInt procs;
+  PetscCallMPI(MPI_Comm_size(PETSC_COMM_WORLD, &procs));
+  PC pc;
+  PetscCall(KSPGetPC(ksp, &pc));
+  PetscCall(PCSetType(pc, procs == 1 ? PCILU : PCBJACOBI));
+  const char* shift = procs == 1 ? "-npc_pc_factor_shift_type"
+                                 : "-npc_sub_pc_factor_shift_type";
+  PetscBool shift_set;
+  PetscCall(PetscOptionsHasName(nullptr, nullptr, shift, &shift_set));
+  if (!shift_set)
+    PetscCall(PetscOptionsSetValue(nullptr, shift, "positive_definite"));
+
   PetscCall(KSPSetTolerances(ksp, ksp_rtol, PETSC_CURRENT, PETSC_CURRENT, ksp_maxit));
   PetscCall(KSPSetFromOptions(ksp));
   PetscCall(KSPGetTolerances(ksp, &ksp_rtol, nullptr, nullptr, &ksp_maxit));

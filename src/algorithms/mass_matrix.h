@@ -17,7 +17,8 @@ public:
   static bool requested();
 
   /// @brief Reads the other options of `"preconditioner"`, the inner solver
-  /// is also set by `-npc_ksp_*` and `-npc_pc_*`.
+  /// is also set by `-npc_ksp_*` and `-npc_pc_*`. The default ILU(0) shifts
+  /// the non-positive pivots.
   PetscErrorCode initialize(DM da, const World& world, Mat matM);
 
   /// @brief Sets `step(npc, x)` with the `context` as the shell right
