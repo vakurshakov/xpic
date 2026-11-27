@@ -72,3 +72,12 @@ set_property(TEST ${test} PROPERTY RESOURCE_LOCK ${test})
 add_test(NAME ${test}_mpi_x2 COMMAND mpiexec -np 2 ./${test}.out ${npc_opt} -da_processors_x 2)
 set_property(TEST ${test}_mpi_x2 PROPERTY LABELS sanity impls eccapfim mpi)
 set_property(TEST ${test}_mpi_x2 PROPERTY RESOURCE_LOCK ${test})
+
+# Three ranks along z, the particles crossing the periodic boundary at z = 0
+# are sent to the opposite neighbour.
+set(test eccapfim_ex6)
+add_executable(${test}.out ${test}.cpp)
+target_link_libraries(${test}.out ${PROJECT_NAME})
+add_test(NAME ${test}_mpi_z3 COMMAND mpiexec -np 3 ./${test}.out ${snes_opt} -da_processors_x 1 -da_processors_y 1 -da_processors_z 3)
+set_property(TEST ${test}_mpi_z3 PROPERTY LABELS sanity impls eccapfim mpi)
+set_property(TEST ${test}_mpi_z3 PROPERTY RESOURCE_LOCK ${test})
