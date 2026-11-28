@@ -45,7 +45,7 @@ PetscErrorCode Simulation::init_snes()
 
   PetscCall(DMCreateGlobalVector(da, &E_hk));
 
-#if SNES_ITERATE_B || SNES_PRECONDITIONING
+#if SNES_ITERATE_B
   auto create_dm = [&](PetscInt dim, DM* local_dm)
   {
     Region region{
@@ -66,33 +66,19 @@ PetscErrorCode Simulation::init_snes()
   PetscCall(DMCreateGlobalVector(da, &sol));
 #endif
 
+  // The field iteration is preconditioned by the linearized equation of E,
+  // with B eliminated by the Faraday law, and the mass matrix of the particles.
+  // `SNESSetUp()` passes the function to `npc`, so it is set before.
+  if (MassMatrix::requested()) {
+    PetscCheck(!SNES_ITERATE_B, PETSC_COMM_WORLD, PETSC_ERR_ARG_WRONGSTATE,
+      "Mass matrix preconditioner requires SNES_ITERATE_B 0");
+
+    PetscCall(mass_matrix.initialize(da, world, matM));
+    PetscCall(mass_matrix.set_preconditioner(snes, this, form_preconditioned_step));
+  }
+
   PetscCall(SNESSetSolution(snes, sol));
   PetscCall(SNESSetUp(snes));
-
-#if SNES_PRECONDITIONING
-  PetscCall(SNESGetNPC(snes, &npc));
-  PetscCall(SNESSetType(npc, SNESSHELL));
-  PetscCall(SNESSetNPCSide(npc, PC_RIGHT));
-  PetscCall(SNESShellSetContext(npc, this));
-  PetscCall(SNESShellSetSolve(npc, Simulation::form_prediction));
-
-  PetscCall(DMCreateGlobalVector(da, &nsol));
-  PetscCall(DMCreateGlobalVector(da, &I));
-  PetscCall(DMCreateLocalVector(da, &I_loc));
-
-  PetscCall(SNESSetSolution(npc, nsol));
-  PetscCall(SNESSetUp(npc));
-
-  PetscInt M = geom_nx * geom_ny * geom_nz * 3;
-  PetscCall(create_dm(9, &nda));
-  PetscCall(DMCreateGlobalVector(nda, &nLv));
-  PetscCall(DMCreateLocalVector(nda, &nLv_loc));
-  PetscCall(MatCreateShell(PETSC_COMM_WORLD, PETSC_DECIDE, PETSC_DECIDE, M, M, this, &nLm));
-  PetscCall(MatShellSetOperation(nLm, MATOP_MULT, (void(*)(void))Simulation::mat_mult));
-
-  PetscCall(KSPCreate(PETSC_COMM_WORLD, &ksp));
-  PetscCall(KSPSetTolerances(ksp, rtol, atol, divtol, maxit));  // Should we use here different tolerances?
-#endif
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -102,17 +88,67 @@ PetscErrorCode Simulation::init_log()
   PetscCall(Profiler::register_event("clear_sources", &event_clear_sources));
   PetscCall(Profiler::register_stage("Form current", &stage_form_current));
   PetscCall(Profiler::register_stage("Form function", &stage_form_function));
-  PetscCall(Profiler::register_event("form_precond", &event_form_precond));
   PetscCall(Profiler::register_event("comp_snes", &event_comp_snes));
   PetscCall(Profiler::register_event("decomp_snes", &event_decomp_snes));
-  PetscCall(Profiler::register_event("mat_mult", &event_mat_mult));
 
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+// Shell solve of `npc`: one Newton step x <- x + dx of F(E) with the Jacobian
+// matM + dt/2 dJ/dE replaced by matM + L. On entry the function of `npc`
+// holds F(x), set by `SNESNGMRES`, `SNESANDERSON` or the quasi-Newton solve
+// of `MassMatrix`; on exit it holds F of the new x. With `SNESANDERSON`,
+// `-snes_anderson_beta` must stay 1, otherwise the new x is mixed with the old
+// one while F is kept.
+PetscErrorCode Simulation::form_preconditioned_step(SNES npc, Vec vx)
+{
+  PetscFunctionBeginUser;
+  Simulation* simulation;
+  PetscCall(SNESShellGetContext(npc, &simulation));
+  Simulation& s = *simulation;
+
+  Vec vf, rhs, dE;
+  PetscCall(SNESGetFunction(npc, &vf, nullptr, nullptr));
+  PetscCall(DMGetGlobalVector(s.da, &rhs));
+  PetscCall(DMGetGlobalVector(s.da, &dE));
+
+  // L at the step midpoints with the tensors of the last push.
+  if (!s.mass_matrix_is_current || s.mass_matrix.forms_every_iteration()) {
+    PetscCall(s.mass_matrix.form(s.interfaces::Simulation::particles_));
+    s.mass_matrix_is_current = true;
+
+    if (s.mass_matrix.checks_response()) {
+      // `E_hk` is the iterate x of the check.
+      auto form_current = [&]
+      {
+        PetscFunctionBeginUser;
+        PetscCall(DMGlobalToLocal(s.da, s.E_hk, INSERT_VALUES, s.E_loc));
+        PetscCall(s.clear_sources());
+        PetscCall(s.form_current());
+        PetscFunctionReturn(PETSC_SUCCESS);
+      };
+      PetscCall(s.decomp_snes(s.E_hk, s.B_hk, vx));
+      PetscCall(s.mass_matrix.check_response(s.E_hk, s.J, form_current));
+    }
+  }
+
+  // (matM + L) dE = -F(E)
+  PetscCall(VecCopy(vf, rhs));
+  PetscCall(VecScale(rhs, -1));
+  PetscCall(s.mass_matrix.solve(rhs, dE));
+  PetscCall(VecAXPY(vx, 1, dE));
+
+  PetscCall(DMRestoreGlobalVector(s.da, &rhs));
+  PetscCall(DMRestoreGlobalVector(s.da, &dE));
+
+  PetscCall(SNESComputeFunction(npc, vx, vf));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 PetscErrorCode Simulation::finalize()
 {
   PetscFunctionBeginUser;
+  PetscCall(mass_matrix.finalize());
   PetscCall(interfaces::Simulation::finalize());
 
   PetscCall(SNESDestroy(&snes));
@@ -121,15 +157,6 @@ PetscErrorCode Simulation::finalize()
 #if SNES_ITERATE_B
   PetscCall(VecDestroy(&B_hk));
   PetscCall(DMDestroy(&sda));
-#endif
-#if SNES_PRECONDITIONING
-  PetscCall(KSPDestroy(&ksp));
-  PetscCall(VecDestroy(&I));
-  PetscCall(VecDestroy(&I_loc));
-  PetscCall(VecDestroy(&nLv));
-  PetscCall(VecDestroy(&nLv_loc));
-  PetscCall(MatDestroy(&nLm));
-  PetscCall(DMDestroy(&nda));
 #endif
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -154,6 +181,7 @@ PetscErrorCode Simulation::init_iteration()
   PetscFunctionBeginUser;
   for (auto& sort : particles_)
     PetscCall(sort->prepare_storage());
+  mass_matrix_is_current = false;
 
   // Solution is initialized with guess before it is passed into `SNESSolve()`.
   // The simplest choice is: (E^{n+1/2, k=0}, B^{n+1/2, k=0}) = (E^{n}, B^{n}).
@@ -220,72 +248,6 @@ PetscErrorCode Simulation::calc_iteration()
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
-/* static */ PetscErrorCode Simulation::form_prediction(SNES npc, Vec x)
-{
-  PetscFunctionBeginUser;
-  Simulation* ctx;
-  PetscCall(SNESShellGetContext(npc, &ctx));
-  PetscCall(ctx->impl_form_prediction(x));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-PetscErrorCode Simulation::impl_form_prediction(Vec x)
-{
-  PetscFunctionBeginUser;
-  PetscCall(decomp_snes(E_hk, B_hk, x));
-  PetscCall(DMGlobalToLocal(da, E_hk, INSERT_VALUES, E_loc));
-#if SNES_ITERATE_B
-  PetscCall(DMGlobalToLocal(da, B_hk, INSERT_VALUES, B_loc));
-#endif
-
-  PetscCall(DMDAVecGetArrayRead(da, B_loc, &B_arr));
-  PetscCall(DMDAVecGetArrayDOFWrite(da, I_loc, &I_arr));
-  PetscCall(DMDAVecGetArrayDOFWrite(nda, nLv_loc, &nLv_arr));
-
-
-  for (auto& sort : particles_) {
-    sort->B_arr = B_arr;
-    PetscCall(sort->form_prediction(I_arr, nLv_arr));
-  }
-
-  PetscCall(DMDAVecRestoreArrayRead(da, B_loc, &B_arr));
-  PetscCall(DMDAVecRestoreArrayDOFWrite(da, I_loc, &I_arr));
-  PetscCall(DMDAVecRestoreArrayDOFWrite(nda, nLv_loc, &nLv_arr));
-
-  PetscCall(DMLocalToGlobal(da, I_loc, ADD_VALUES, I));
-  PetscCall(DMLocalToGlobal(nda, nLv_loc, ADD_VALUES, nLv));
-
-  PetscCall(MatMult(rotB, B, rB));
-  PetscCall(VecCopy(E, rE));
-  PetscCall(VecAXPY(rE, -0.5 * dt, I));
-  PetscCall(VecAXPY(rE, +0.5 * dt, rB));
-
-  PetscCall(KSPSetOperators(ksp, nLm, nLm));
-  PetscCall(KSPSolve(ksp, rE, E_hk));
-  PetscCall(KSPGetSolution(ksp, &E_hk));
-
-
-  // Convergence analysis
-  const char* name;
-  KSPConvergedReason reason;
-  PetscInt lit;
-
-  PetscCall(PetscObjectGetName((PetscObject)ksp, &name));
-  PetscCall(KSPGetConvergedReason(ksp, &reason));
-  PetscCall(KSPGetResidualHistory(ksp, NULL, &lit));
-
-  LOG("  KSPSolve() has finished for \"{}\"", name);
-  LOG("    Reason why solver finished: {}", KSPConvergedReasons[reason]);
-  LOG("    Total linear iterations: {}", lit);
-
-  for (PetscInt i = 0; i < lit; ++i) {
-    LOG("      {:2d} KSP Residual norm {:e}", i, conv_hist[i]);
-  }
-
-  PetscCheck(reason >= 0, PetscObjectComm((PetscObject)ksp), PETSC_ERR_NOT_CONVERGED, "KSPSolve has not converged");
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
 /* static */ PetscErrorCode Simulation::form_iteration(
   SNES /* snes */, Vec x, Vec f, void* ctx)
 {
@@ -297,12 +259,10 @@ PetscErrorCode Simulation::impl_form_prediction(Vec x)
 PetscErrorCode Simulation::impl_form_iteration(Vec x, Vec f)
 {
   PetscFunctionBeginUser;
-#if !SNES_PRECONDITIONING
   PetscCall(decomp_snes(E_hk, B_hk, x));
   PetscCall(DMGlobalToLocal(da, E_hk, INSERT_VALUES, E_loc));
-  #if SNES_ITERATE_B
+#if SNES_ITERATE_B
   PetscCall(DMGlobalToLocal(da, B_hk, INSERT_VALUES, B_loc));
-  #endif
 #endif
   PetscCall(clear_sources());
   PetscCall(form_current());
@@ -413,51 +373,6 @@ PetscErrorCode Simulation::after_iteration()
   /// @note The same crash can happen here...
   for (auto& sort : particles_)
     PetscCall(sort->update_cells());
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-
-/* static */ PetscErrorCode Simulation::mat_mult(Mat mat, Vec x, Vec y)
-{
-  PetscFunctionBeginUser;
-  Simulation* sim;
-  PetscCall(MatShellGetContext(mat, &sim));
-  PetscCall(sim->impl_mat_mult(x, y));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-PetscErrorCode Simulation::impl_mat_mult(Vec x, Vec y)
-{
-  PetscFunctionBeginUser;
-  const PetscReal**** L_arr;
-  const PetscReal**** x_arr;
-  PetscReal**** y_arr;
-  PetscCall(DMDAVecGetArrayDOFRead(nda, nLv, &L_arr));
-  PetscCall(DMDAVecGetArrayDOFRead(da, x, &x_arr));
-  PetscCall(DMDAVecGetArrayDOFWrite(da, y, &y_arr));
-
-  PetscCall(Profiler::push_event(event_mat_mult));
-
-#pragma omp parallel for simd
-  for (PetscInt g = 0; g < world.size.elements_product(); ++g) {
-    PetscInt c1, c2, x, y, z;
-
-    x = world.start[X] + g % world.size[X];
-    y = world.start[Y] + (g / world.size[X]) % world.size[Y];
-    z = world.start[Z] + (g / world.size[X]) / world.size[Y];
-
-    for (c1 = 0; c1 < 3; c1++) {
-      for (c2 = 0; c2 < 3; c2++) {
-        y_arr[z][y][x][c1] += L_arr[z][y][x][c1 * 3 + c2] * x_arr[z][y][x][c2];
-      }
-    }
-  }
-
-  PetscCall(DMDAVecRestoreArrayDOFRead(nda, nLv, &L_arr));
-  PetscCall(DMDAVecRestoreArrayDOFRead(da, x, &x_arr));
-  PetscCall(DMDAVecRestoreArrayDOFWrite(da, y, &y_arr));
-
-  PetscCall(Profiler::pop_event(event_mat_mult));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -573,6 +488,10 @@ PetscErrorCode ConvergenceHistory::add_columns(PetscInt t)
     add(8, "AvgTC_" + name, "{:.3f}", atc);
     add(8, "MaxTC_" + name, "{:3d}", mtc);
   }
+
+  const MassMatrix& mass_matrix = simulation.mass_matrix;
+  if (mass_matrix.checks_response())
+    add(13, "MassMatrixErr", "{: .6e}", mass_matrix.get_response_error());
 
   add_separator();
 

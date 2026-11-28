@@ -44,4 +44,13 @@ private:
   Vector3R B_p;
 };
 
+/// @brief Adds dt/2 q_p dvh/dE of the Crank-Nicolson step dt in the field `B`
+/// for the frozen position, as `DriftKineticPush::add_response()` does. As in
+/// `ecsim`, vh = matB (v^n + alpha E) / (1 + b^2), alpha = dt/2 qm,
+/// b = alpha B, matB u = u + u x b + (u, b) b.
+/// @todo Move into `CrankNicolsonPush::add_response()`, as in
+/// `DriftKineticPush`, once `eccapfim` pushes with `CrankNicolsonPush`.
+void add_crank_nicolson_response(const Vector3R& B, PetscReal qm, PetscReal dt,
+  PetscReal q_p, PetscReal T[3][3]);
+
 #endif  // SRC_ALGORITHMS_CRANK_NICOLSON_PUSH_H

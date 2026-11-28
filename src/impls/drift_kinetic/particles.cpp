@@ -2,6 +2,7 @@
 
 #include "src/algorithms/drift_kinetic_push.h"
 #include "src/algorithms/implicit_drift_kinetic.h"
+#include "src/algorithms/mass_matrix.h"
 #include "src/impls/drift_kinetic/simulation.h"
 #include "src/utils/profiler.h"
 #include "src/utils/utils.h"
@@ -34,6 +35,8 @@ PetscErrorCode Particles::initialize()
   PetscCall(storage.register_previous("p"));
   PetscCall(storage.register_previous("p_parallel"));
   PetscCall(storage.register_previous("mu_p"));
+  if (MassMatrix::requested())
+    PetscCall(storage.register_attribute("response", 9));
   PetscCall(storage.commit_attributes());
 
   PetscCall(DMCreateGlobalVector(da, &M));
@@ -70,10 +73,15 @@ PetscErrorCode Particles::form_iteration()
   PetscCall(storage.get_previous(f));
   const DkPointArrays arrays(f);
   const DkPointArrays arrays_prev(f, "_prev");
+  PetscReal* response_arr = f.data.contains("response") ? f["response"] : nullptr;
 
+  // Failed trial pushes are expected, they are bisected or counted as invalid
+  // particles by `PushStatistics::finish()`, so they are not printed.
+  PetscCall(PetscPushErrorHandler(PetscReturnErrorHandler, nullptr));
 #pragma omp parallel reduction(drift_kinetic_stats : stats)
   {
     DriftKineticPush push(q / m, m);
+    push.set_tolerances(push_atol, push_rtol, push_maxit);
     DriftKineticEsirkepov util(
       world, E_arr, Bn0_arr, B_arr, Bn1_arr, J_arr, M_arr);
     push.set_fields_callback(
@@ -87,17 +95,20 @@ PetscErrorCode Particles::form_iteration()
         return error;
       });
 
-    AdaptiveSubstepping substeps(
-      dt, q * mpw, mpw, substepping ? max_substep_depth : 0, stats,
-      phase_push, phase_decompose);
+    AdaptiveSubstepping substeps(dt, q * mpw, mpw,
+      substepping ? max_substep_depth : 0, stats, phase_push, phase_decompose,
+      response_arr != nullptr);
 #pragma omp for schedule(static)
     for (PetscInt i = 0; i < f.size; i++) {
       PointByField current = arrays.load(i);
       const PointByField previous = arrays_prev.load(i);
       substeps.process(current, previous, push, util);
       arrays.store(i, current);
+      if (response_arr)
+        std::copy_n(substeps.get_response(), 9, response_arr + 9 * i);
     }
   }
+  PetscCall(PetscPopErrorHandler());
 
   PetscCall(Profiler::flush());
   PetscCall(storage.restore_attributes(f));
@@ -111,7 +122,8 @@ PetscErrorCode Particles::form_iteration()
 }
 
 // Appends the kinetic points converted to the guiding-center form.
-PetscErrorCode Particles::ingest(const Point* points, PetscInt n, PetscReal* energy)
+PetscErrorCode Particles::ingest(
+  const Point* points, PetscInt n, PetscReal* energy)
 {
   PetscFunctionBeginUser;
   const PetscReal qm = parameters.q / parameters.m;
@@ -296,6 +308,12 @@ void Particles::set_field_tolerances(PetscReal atol, PetscReal rtol)
 {
   field_atol = atol;
   field_rtol = rtol;
+}
+
+void Particles::set_push_tolerances(PetscReal atol, PetscReal rtol)
+{
+  push_atol = atol;
+  push_rtol = rtol;
 }
 
 const Simulation& Particles::simulation() const

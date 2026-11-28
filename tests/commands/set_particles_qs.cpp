@@ -29,7 +29,6 @@ PetscErrorCode run_case(
     {"Simulation", "drift_kinetic"},
     {"OutputDirectory", get_out_dir(__FILE__)},
     {"DriftKineticPush", {{"coord_is_gc", true}}},
-    {"FieldPreconditioner", "none"},
     {"Geometry",
       {
         {"x", 80}, {"y", 80}, {"z", 80}, {"t", 10},

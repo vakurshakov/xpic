@@ -70,6 +70,35 @@ PetscErrorCode DriftKineticPush::process(
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+// With `F_eff = q E - mu gradB` and `B_eff = lenB b + V_par kappa`, where
+// kappa = rotB / qm, V_par depends on E by dV_par = dt/2 F_eff b_eff / m, so
+// dV_par = dt/2 qm (b_eff, dE) / gamma, and
+// dV = u dV_par + dE x b / lenB_eff, u = dV / dV_par.
+void DriftKineticPush::add_response(
+  PetscReal dt, PetscReal q_p, PetscReal T[3][3]) const
+{
+  const PetscReal weight = 0.5 * dt * q_p;
+  const Vector3R kappa = rotB / qm;
+  const PetscReal b_kappa = b.dot(kappa);
+  const Vector3R db_eff = (kappa - b_kappa * b_eff) / lenB_eff;  // By V_par.
+  const PetscReal gamma = 1 - 0.5 * dt * F_eff.dot(db_eff) / mp;
+  const Vector3R u = b_eff + V_par * db_eff -
+    F_eff.cross(b) * (b_kappa / (qm * mp * POW2(lenB_eff)));
+
+  const Vector3R a = (weight * 0.5 * dt * qm / gamma) * u;
+  const Vector3R c = (weight / lenB_eff) * b;
+  for (PetscInt i = 0; i < 3; i++)
+    for (PetscInt j = 0; j < 3; j++)
+      T[i][j] += a[i] * b_eff[j];
+
+  T[X][Y] += c[Z];
+  T[X][Z] -= c[Y];
+  T[Y][X] -= c[Z];
+  T[Y][Z] += c[X];
+  T[Z][X] += c[Y];
+  T[Z][Y] -= c[X];
+}
+
 // Sequential Picard: the parallel velocity is updated first, then the drift
 // velocity with the new `V_par` (fields at the previous position) moves `r`.
 PetscErrorCode DriftKineticPush::process_picard(
@@ -162,26 +191,29 @@ void DriftKineticPush::update_v_parallel(
   pn.p_parallel = p0.p_parallel + dt * a_par;
 }
 
-// After an update `pn.r - p0.r = dt * V_dgc_prev` up to rounding, so the
-// residual is the Picard increment. It is computed without subtracting the
-// absolute coordinates, whose rounding error eps * |r| would otherwise set
-// the floor of `FRk`. The warm start (`pn` from the previous outer iteration)
-// has no stored right-hand side and is checked by the absolute coordinates.
+// Both residuals are velocities, as in the kinetic Crank-Nicolson push, and
+// are compared with `atol + rtol * r0`, where `r0` is the residual of the
+// initial guess. After an update `pn.r - p0.r = dt * V_dgc_prev` up to
+// rounding, so the residuals are Picard increments. They are computed without
+// subtracting the absolute coordinates, whose rounding error eps * |r| would
+// otherwise set the floor of `FRk`. The warm start (`pn` from the previous
+// outer iteration) has no stored right-hand side and is checked by the
+// absolute coordinates.
 bool DriftKineticPush::check_convergence(
   PetscReal dt, const PointByField& pn, const PointByField& p0)
 {
   if (has_prev) {
-    FRk = dt * (V_dgc_prev - V_dgc).length();
+    FRk = (V_dgc_prev - V_dgc).length();
     FVk = dt * std::abs(a_par_prev - a_par);
   }
   else {
-    FRk = (pn.r - p0.r - dt * V_dgc).length();
+    FRk = ((pn.r - p0.r) / dt - V_dgc).length();
     FVk = std::abs(pn.p_parallel - p0.p_parallel - dt * a_par);
   }
 
-  const PetscReal r_scale = dt * atol + rtol * (dt * V_dgc).length();
-  const PetscReal v_scale =
-    atol + rtol * (std::abs(V_par) + std::abs(dt * a_par));
-
-  return (FRk <= r_scale) && (FVk <= v_scale);
+  if (it == 0) {
+    FR0 = FRk;
+    FV0 = FVk;
+  }
+  return (FRk <= atol + rtol * FR0) && (FVk <= atol + rtol * FV0);
 }
