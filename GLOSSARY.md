@@ -90,6 +90,23 @@ Fully implicit scheme based on a reduced distribution function $f(r, v_\|,\mu)$ 
 **Basic**:
 The explicit scheme: Boris push, Esirkepov current, FDTD fields.
 
+### Field solve
+
+**Mass matrix**:
+The linear response of the particle current to the electric field for frozen trajectories, assembled on the grid from the response tensors.
+_Avoid_: Lapenta matrix, Jacobian
+
+**Response tensor**:
+The response of one macro-particle's current to the electric field, stored by its pusher in the attribute `response`.
+_Avoid_: T (that is the sort temperature)
+
+**Field preconditioner**:
+A step of the implicit field iteration along the Maxwell equations linearized with the mass matrix.
+_Avoid_: NPC (in prose)
+
+**Quasi-Newton iteration**:
+The field iteration made of field preconditioner steps alone, without acceleration.
+
 ### Configuration
 
 **Preset**:
