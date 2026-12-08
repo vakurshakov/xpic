@@ -51,6 +51,6 @@ private:
 /// @todo Move into `CrankNicolsonPush::add_response()`, as in
 /// `DriftKineticPush`, once `eccapfim` pushes with `CrankNicolsonPush`.
 void add_crank_nicolson_response(const Vector3R& B, PetscReal qm, PetscReal dt,
-  PetscReal q_p, PetscReal T[3][3]);
+  PetscReal q_p, PetscReal R[3][3]);
 
 #endif  // SRC_ALGORITHMS_CRANK_NICOLSON_PUSH_H

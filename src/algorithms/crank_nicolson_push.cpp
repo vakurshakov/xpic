@@ -72,7 +72,7 @@ void CrankNicolsonPush::process(PetscReal dt, Point& pn, const Point& p0)
 }
 
 void add_crank_nicolson_response(const Vector3R& B, PetscReal qm, PetscReal dt,
-  PetscReal q_p, PetscReal T[3][3])
+  PetscReal q_p, PetscReal R[3][3])
 {
   const PetscReal alpha = 0.5 * dt * qm;
   const Vector3R b = alpha * B;
@@ -84,7 +84,8 @@ void add_crank_nicolson_response(const Vector3R& B, PetscReal qm, PetscReal dt,
     {+b[Y] + b[Z] * b[X], -b[X] + b[Z] * b[Y], 1 + b[Z] * b[Z]},
   };
 
-  for (PetscInt c1 = 0; c1 < 3; c1++)
+  for (PetscInt c1 = 0; c1 < 3; c1++) {
     for (PetscInt c2 = 0; c2 < 3; c2++)
-      T[c1][c2] += A_p * matB[c1][c2];
+      R[c1][c2] += A_p * matB[c1][c2];
+  }
 }

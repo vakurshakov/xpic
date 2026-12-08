@@ -75,7 +75,7 @@ PetscErrorCode DriftKineticPush::process(
 // dV_par = dt/2 qm (b_eff, dE) / gamma, and
 // dV = u dV_par + dE x b / lenB_eff, u = dV / dV_par.
 void DriftKineticPush::add_response(
-  PetscReal dt, PetscReal q_p, PetscReal T[3][3]) const
+  PetscReal dt, PetscReal q_p, PetscReal R[3][3]) const
 {
   const PetscReal weight = 0.5 * dt * q_p;
   const Vector3R kappa = rotB / qm;
@@ -87,16 +87,17 @@ void DriftKineticPush::add_response(
 
   const Vector3R a = (weight * 0.5 * dt * qm / gamma) * u;
   const Vector3R c = (weight / lenB_eff) * b;
-  for (PetscInt i = 0; i < 3; i++)
+  for (PetscInt i = 0; i < 3; i++) {
     for (PetscInt j = 0; j < 3; j++)
-      T[i][j] += a[i] * b_eff[j];
+      R[i][j] += a[i] * b_eff[j];
+  }
 
-  T[X][Y] += c[Z];
-  T[X][Z] -= c[Y];
-  T[Y][X] -= c[Z];
-  T[Y][Z] += c[X];
-  T[Z][X] += c[Y];
-  T[Z][Y] -= c[X];
+  R[X][Y] += c[Z];
+  R[X][Z] -= c[Y];
+  R[Y][X] -= c[Z];
+  R[Y][Z] += c[X];
+  R[Z][X] += c[Y];
+  R[Z][Y] -= c[X];
 }
 
 // Sequential Picard: the parallel velocity is updated first, then the drift

@@ -6,13 +6,12 @@
 
 namespace {
 
-constexpr PetscInt cell_nodes = 4;  // Nodes g-1..g+2 of the cell g.
-
 // Slots of the cell g start at the node g-1 along each axis. The component c
 // of E is interpolated with S1 along c (3 half-integer slots, 2 nonzero) and
 // with S2 across c (4 integer slots, 3 nonzero), so one particle couples a
 // node of c1 to the nodes of c2 at the offsets [mm_lo(c1, a), mm_hi(c2, a)].
-constexpr PetscInt mm_nonzero = 2 * 3 * 3;
+constexpr PetscInt mm_axis_slots = 4;       // Nodes g-1..g+2 of the cell g.
+constexpr PetscInt mm_nonzero = 2 * 3 * 3;  // Nonzero slots of a component.
 
 constexpr PetscInt mm_lo(PetscInt c1, PetscInt a)
 {
@@ -50,14 +49,14 @@ constexpr PetscInt mm_node = mm_start[mm_pairs];
 // S1 on the half-integer nodes along c, S2 on the integer nodes across it.
 constexpr PetscInt mm_slots(PetscInt c, PetscInt a)
 {
-  return c == a ? cell_nodes - 1 : cell_nodes;
+  return c == a ? mm_axis_slots - 1 : mm_axis_slots;
 }
 
-constexpr PetscInt mm_component_slots = (cell_nodes - 1) * POW2(cell_nodes);
+constexpr PetscInt mm_component_slots = (mm_axis_slots - 1) * POW2(mm_axis_slots);
 constexpr PetscInt mm_cell_slots = 3 * mm_component_slots;
 
 // Index of the slot `i` of the component c among the slots of all three.
-PetscInt mm_slot(PetscInt c, const Vector3I& i)
+PetscInt mm_slot_index(PetscInt c, const Vector3I& i)
 {
   return c * mm_component_slots +
     (i[Z] * mm_slots(c, Y) + i[Y]) * mm_slots(c, X) + i[X];
@@ -143,7 +142,7 @@ PetscErrorCode MassMatrix::initialize(DM da, const World& world, Mat matM)
   this->da = da;
   this->world = &world;
   this->matM = matM;
-  box = world.size + Vector3I(cell_nodes - 1);
+  box = world.size + Vector3I(mm_axis_slots - 1);
   const PetscInt size = box.elements_product() * mm_node;
   std::vector<PetscInt> coo_i(size), coo_j(size);
 
@@ -182,7 +181,12 @@ PetscErrorCode MassMatrix::initialize(DM da, const World& world, Mat matM)
   PetscCall(KSPSetFromOptions(ksp));
   PetscCall(KSPGetTolerances(ksp, &ksp_rtol, nullptr, nullptr, &ksp_maxit));
 
-  LOG("  Field preconditioner: mass_matrix, every iteration: {}, check: {}, quasi-Newton: {}, KSP rtol: {:.1e}, maxit: {}", every_iteration, check, quasi_newton, ksp_rtol, ksp_maxit);
+  LOG("  Field preconditioner: mass_matrix");
+  LOG("    every iteration: {}", every_iteration);
+  LOG("    check:           {}", check);
+  LOG("    quasi-Newton:    {}", quasi_newton);
+  LOG("    KSP rtol:        {:.1e}", ksp_rtol);
+  LOG("    KSP maxit:       {}", ksp_maxit);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -228,11 +232,11 @@ PetscErrorCode MassMatrix::form(
 
   const World& w = *world;
 
-  // The cell g sums its particles into `cell_L`, then adds it atomically to
-  // the rows of its nodes, which the neighbouring cells share.
+  // The cell g sums its particles into `cell_matrix`, then adds it atomically
+  // to the rows of its nodes, which the neighbouring cells share.
 #pragma omp parallel
   {
-    std::vector<PetscReal> cell_L(POW2(mm_cell_slots));
+    std::vector<PetscReal> cell_matrix(POW2(mm_cell_slots));
 
 #pragma omp for schedule(dynamic)
     for (PetscInt m = 0; m < w.size.elements_product(); m++) {
@@ -249,7 +253,7 @@ PetscErrorCode MassMatrix::form(
         const auto& offsets = sorts[s]->storage.cell_offsets();
         const PetscReal* r = arrays[s]["r"];
         const PetscReal* r_prev = arrays[s]["r_prev"];
-        const PetscReal* T = arrays[s]["response"];
+        const PetscReal* response = arrays[s]["response"];
 
         for (PetscInt i = offsets[g]; i < offsets[g + 1]; i++) {
           // The nearest image of `r`, which is wrapped by the periodic
@@ -260,12 +264,13 @@ PetscErrorCode MassMatrix::form(
             d[a] -= Geom[a] * std::round(d[a] / Geom[a]);
 
           decompose_mass_matrix(vg, r0 + 0.5 * d,
-            reinterpret_cast<const PetscReal(*)[3]>(T + 9 * i), cell_L.data());
+            reinterpret_cast<const PetscReal(*)[3]>(response + 9 * i),
+            cell_matrix.data());
           empty = false;
         }
       }
       if (!empty)
-        add_cell_matrix(vg, cell_L.data());
+        add_cell_matrix(vg, cell_matrix.data());
     }
   }
 
@@ -396,10 +401,10 @@ PetscErrorCode MassMatrix::fill_matrix_indices(PetscInt* coo_i, PetscInt* coo_j)
     PetscInt* coo_ci = coo_i + g * mm_node;
     PetscInt* coo_cj = coo_j + g * mm_node;
 
-    for (PetscInt c1 = 0; c1 < 3; c1++)
-      for (PetscInt c2 = 0; c2 < 3; c2++)
-        for (PetscInt dz = mm_lo(c1, Z); dz <= mm_hi(c2, Z); dz++)
-          for (PetscInt dy = mm_lo(c1, Y); dy <= mm_hi(c2, Y); dy++)
+    for (PetscInt c1 = 0; c1 < 3; c1++) {
+      for (PetscInt c2 = 0; c2 < 3; c2++) {
+        for (PetscInt dz = mm_lo(c1, Z); dz <= mm_hi(c2, Z); dz++) {
+          for (PetscInt dy = mm_lo(c1, Y); dy <= mm_hi(c2, Y); dy++) {
             for (PetscInt dx = mm_lo(c1, X); dx <= mm_hi(c2, X); dx++) {
               const Vector3I d{dx, dy, dz};
               const Vector3I vg2 = vg1 + d;
@@ -407,32 +412,36 @@ PetscErrorCode MassMatrix::fill_matrix_indices(PetscInt* coo_i, PetscInt* coo_j)
               coo_ci[ind] = remap_stencil(MatStencil{REP3_AP(vg1), c1});
               coo_cj[ind] = remap_stencil(MatStencil{REP3_AP(vg2), c2});
             }
+          }
+        }
+      }
+    }
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
-// Adds the particle at `r` in the cell `vg` to `cell_L`, the couplings of the
-// slots of this cell.
+// Adds the particle at `r` in the cell `vg` to `cell_matrix`, the couplings of
+// the slots of this cell.
 void MassMatrix::decompose_mass_matrix(const Vector3I& vg, const Vector3R& r,
-  const PetscReal T[3][3], PetscReal* cell_L)
+  const PetscReal R[3][3], PetscReal* cell_matrix)
 {
   // Staggered (S1) and nodal (S2) weights.
-  PetscReal ws[3][cell_nodes - 1], wn[3][cell_nodes];
+  PetscReal ws[3][mm_axis_slots - 1], wn[3][mm_axis_slots];
   for (Axis a : {X, Y, Z}) {
     // Position from the node g - 1, clamped into the cell g: the slots of
-    // `cell_L` are the nodes of the cell, though the midpoint may leave it
-    // during the iterations.
+    // `cell_matrix` are the nodes of the cell, though the midpoint may leave
+    // it during the iterations.
     const PetscReal x = std::clamp(r[a] / Dx[a] - vg[a], 0.0, 1.0 - 1e-12) + 1;
-    for (PetscInt i = 0; i < cell_nodes - 1; i++)
+    for (PetscInt i = 0; i < mm_axis_slots - 1; i++)
       ws[a][i] = spline_of_1st_order(x - (i + 0.5));
-    for (PetscInt i = 0; i < cell_nodes; i++)
+    for (PetscInt i = 0; i < mm_axis_slots; i++)
       wn[a][i] = spline_of_2nd_order(x - i);
   }
 
   // Nonzero slots of each component and their weights.
   PetscInt nonzero[3] = {0, 0, 0};
-  PetscInt slot[3][mm_nonzero];
-  PetscReal s[3][mm_nonzero];
+  PetscInt slot_i[3][mm_nonzero];
+  PetscReal slot_w[3][mm_nonzero];
 
   for (PetscInt c = 0; c < 3; c++) {
     auto weight = [&](PetscInt a, PetscInt i)
@@ -440,57 +449,65 @@ void MassMatrix::decompose_mass_matrix(const Vector3I& vg, const Vector3R& r,
       return a == c ? ws[a][i] : wn[a][i];
     };
 
-    for (PetscInt k = 0; k < mm_slots(c, Z); k++)
-      for (PetscInt j = 0; j < mm_slots(c, Y); j++)
+    for (PetscInt k = 0; k < mm_slots(c, Z); k++) {
+      for (PetscInt j = 0; j < mm_slots(c, Y); j++) {
         for (PetscInt i = 0; i < mm_slots(c, X); i++) {
           const PetscReal sc = weight(X, i) * weight(Y, j) * weight(Z, k);
           if (sc == 0)
             continue;
-          slot[c][nonzero[c]] = mm_slot(c, {i, j, k});
-          s[c][nonzero[c]++] = sc;
+          slot_i[c][nonzero[c]] = mm_slot_index(c, {i, j, k});
+          slot_w[c][nonzero[c]++] = sc;
         }
-  }
-
-  for (PetscInt c1 = 0; c1 < 3; c1++)
-    for (PetscInt n1 = 0; n1 < nonzero[c1]; n1++) {
-      PetscReal* row = cell_L + slot[c1][n1] * mm_cell_slots;
-      for (PetscInt c2 = 0; c2 < 3; c2++) {
-        const PetscReal s1T = s[c1][n1] * T[c1][c2];
-        for (PetscInt n2 = 0; n2 < nonzero[c2]; n2++)
-          row[slot[c2][n2]] += s1T * s[c2][n2];
       }
     }
+  }
+
+  for (PetscInt c1 = 0; c1 < 3; c1++) {
+    for (PetscInt n1 = 0; n1 < nonzero[c1]; n1++) {
+      PetscReal* row = cell_matrix + slot_i[c1][n1] * mm_cell_slots;
+      for (PetscInt c2 = 0; c2 < 3; c2++) {
+        for (PetscInt n2 = 0; n2 < nonzero[c2]; n2++)
+          row[slot_i[c2][n2]] += R[c1][c2] * slot_w[c1][n1] * slot_w[c2][n2];
+      }
+    }
+  }
 }
 
-// Adds `cell_L` atomically to the rows of the nodes of the cell `vg` and
+// Adds `cell_matrix` atomically to the rows of the nodes of the cell `vg` and
 // zeroes it.
-void MassMatrix::add_cell_matrix(const Vector3I& vg, PetscReal* cell_L)
+void MassMatrix::add_cell_matrix(const Vector3I& vg, PetscReal* cell_matrix)
 {
-  for (PetscInt c1 = 0; c1 < 3; c1++)
-    for (PetscInt k1 = 0; k1 < mm_slots(c1, Z); k1++)
-      for (PetscInt j1 = 0; j1 < mm_slots(c1, Y); j1++)
+  for (PetscInt c1 = 0; c1 < 3; c1++) {
+    for (PetscInt k1 = 0; k1 < mm_slots(c1, Z); k1++) {
+      for (PetscInt j1 = 0; j1 < mm_slots(c1, Y); j1++) {
         for (PetscInt i1 = 0; i1 < mm_slots(c1, X); i1++) {
           const Vector3I v1{i1, j1, k1};
-          PetscReal* row = cell_L + mm_slot(c1, v1) * mm_cell_slots;
+          PetscReal* row = cell_matrix + mm_slot_index(c1, v1) * mm_cell_slots;
 
           // Node of the row in `box`, which starts at the node `start - 1`.
           const Vector3I vb = vg - world->start + v1;
           PetscReal* coo_cv = coo_v.data() +
-            ((vb[Z] * box[Y] + vb[Y]) * box[X] + vb[X]) * mm_node;
+            indexing::petsc_index(REP3_A(vb), 0, REP3_A(box), mm_node);
 
           // One particle couples only the slots within the offsets of
           // `mm_index()`, the others stay zero.
-          for (PetscInt c2 = 0; c2 < 3; c2++)
-            for (PetscInt k2 = 0; k2 < mm_slots(c2, Z); k2++)
-              for (PetscInt j2 = 0; j2 < mm_slots(c2, Y); j2++)
+          for (PetscInt c2 = 0; c2 < 3; c2++) {
+            for (PetscInt k2 = 0; k2 < mm_slots(c2, Z); k2++) {
+              for (PetscInt j2 = 0; j2 < mm_slots(c2, Y); j2++) {
                 for (PetscInt i2 = 0; i2 < mm_slots(c2, X); i2++) {
                   const Vector3I v2{i2, j2, k2};
-                  PetscReal& value = row[mm_slot(c2, v2)];
+                  PetscReal& value = row[mm_slot_index(c2, v2)];
                   if (value == 0)
                     continue;
 #pragma omp atomic update
                   coo_cv[mm_index(c1, c2, v2 - v1)] += value;
                   value = 0;
                 }
+              }
+            }
+          }
         }
+      }
+    }
+  }
 }

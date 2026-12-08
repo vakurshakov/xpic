@@ -41,9 +41,9 @@ public:
   PetscErrorCode process(PetscReal dt, PointByField& pn, const PointByField& p0);
 
   /// @brief Adds dt/2 q_p dV/dE of the last `process(dt)` for the frozen
-  /// positions, the contribution of the step to T_p = dt/2 dJ_p/dE of the mass
+  /// positions, the contribution of the step to R_p = dt/2 dJ_p/dE of the mass
   /// matrix; V is the guiding center velocity, q_p the macro-particle charge.
-  void add_response(PetscReal dt, PetscReal q_p, PetscReal T[3][3]) const;
+  void add_response(PetscReal dt, PetscReal q_p, PetscReal R[3][3]) const;
 
 private:
   PetscErrorCode process_picard(
@@ -70,13 +70,13 @@ private:
 
   SetFields set_fields;
 
-  // Nonlinear iteration state and residuals
-  PetscInt it = 0;
-  PetscInt maxit = 100;
-  // As in the kinetic push: both residuals are velocities, `atol` is an
-  // absolute velocity, `rtol` is relative to the initial residuals.
+  // Nonlinear iteration state and residuals. As in the kinetic push: both
+  // residuals are velocities, `atol` is an absolute velocity, `rtol` is
+  // relative to the initial residuals.
   PetscReal atol = 1e-15;
   PetscReal rtol = 1e-15;
+  PetscInt it = 0;
+  PetscInt maxit = 100;
   PetscReal FRk, FVk;
   PetscReal FR0, FV0;  // Residuals of the initial guess.
   bool converged = false;

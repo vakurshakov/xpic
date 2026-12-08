@@ -5,7 +5,7 @@
 
 #include "src/interfaces/particles.h"
 
-/// @brief Mass matrix L = sum_p W(r_p) T_p W(r_p)^T, the response dt/2 dJ/dE
+/// @brief Mass matrix L = sum_p W(r_p) R_p W(r_p)^T, the response dt/2 dJ/dE
 /// of the particles for frozen trajectories, and the solver of the linearized
 /// Maxwell equations (matM + L) dE = rhs. As in ECsim, L is stored by nodes:
 /// each node of the component c1 keeps the 3x3 blocks M^{c1 c2}_{g, g + d}
@@ -13,7 +13,7 @@
 class MassMatrix {
 public:
   /// @brief `"FieldSolver": {"preconditioner": {"name": "mass_matrix"}}`,
-  /// then the particles store their tensors T as the attribute `"response"`.
+  /// then the particles store their tensors R as the attribute `"response"`.
   static bool requested();
 
   /// @brief Reads the other options of `"preconditioner"`, the inner solver
@@ -30,7 +30,7 @@ public:
   PetscErrorCode finalize();
 
   /// @brief Forms L from the particles of `sorts` at the midpoints of their
-  /// steps, (r_prev + r) / 2, with the tensors T = dt/2 dJ_p/dE stored in
+  /// steps, (r_prev + r) / 2, with the tensors R = dt/2 dJ_p/dE stored in
   /// `"response"` by the last push, and sets matM + L as the operator of the
   /// solver.
   PetscErrorCode form(
@@ -53,9 +53,9 @@ private:
   PetscErrorCode fill_matrix_indices(PetscInt* coo_i, PetscInt* coo_j);
 
   void decompose_mass_matrix(const Vector3I& vg, const Vector3R& r,
-    const PetscReal T[3][3], PetscReal* cell_L);
+    const PetscReal R[3][3], PetscReal* cell_matrix);
 
-  void add_cell_matrix(const Vector3I& vg, PetscReal* cell_L);
+  void add_cell_matrix(const Vector3I& vg, PetscReal* cell_matrix);
 
   bool every_iteration = false;
   bool check = false;
