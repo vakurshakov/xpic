@@ -37,6 +37,7 @@ private:
   PetscErrorCode init_log();
 
   static PetscErrorCode form_preconditioned_step(SNES npc, Vec vx);
+  PetscErrorCode impl_form_preconditioned_step(SNES npc, Vec vx);
 
   // Iterative solution procedures
   PetscErrorCode init_iteration();
@@ -76,8 +77,7 @@ private:
   Vec E_hk;
   Vec B_hk;
 
-  MassMatrix mass_matrix;               // Shell right preconditioner of `snes`.
-  bool mass_matrix_is_current = false;  // L is formed at this time step.
+  MassMatrix mass_matrix;  // Shell right preconditioner of `snes`.
 
   std::vector<PetscReal> conv_hist;
 

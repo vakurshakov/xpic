@@ -16,7 +16,6 @@ public:
   std::vector<std::shared_ptr<Particles>> kinetic_particles_;
 
 protected:
-  PetscErrorCode initialize_implementation() override;
   PetscErrorCode prepare_particles() override;
   PetscErrorCode form_current() override;
 

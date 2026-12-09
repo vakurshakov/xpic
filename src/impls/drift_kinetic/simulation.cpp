@@ -6,11 +6,7 @@
 
 namespace drift_kinetic {
 
-static constexpr PetscReal atol = 1e-13;
-static constexpr PetscReal rtol = 1e-13;
-static constexpr PetscReal stol = 0;
 static constexpr PetscReal divtol = PETSC_DETERMINE;
-static constexpr PetscInt maxit = 1000;
 static constexpr PetscInt maxf = PETSC_UNLIMITED;
 
 PetscErrorCode Simulation::initialize_implementation()
@@ -23,15 +19,15 @@ PetscErrorCode Simulation::initialize_implementation()
   PetscCall(SNESSetType(snes, SNESNGMRES));
   // PetscCall(SNESSetType(snes, SNESANDERSON));
   // Defaults are overridden by "FieldSolver", and both by the command line.
-  PetscReal snes_atol = atol, snes_rtol = rtol;
-  PetscInt snes_maxit = maxit;
+  PetscReal snes_atol = 1e-13, snes_rtol = 1e-13, snes_stol = 0;
+  PetscInt snes_maxit = 1000;
   if (auto it = CONFIG().json.find("FieldSolver"); it != CONFIG().json.end()) {
     snes_atol = it->value("atol", snes_atol);
     snes_rtol = it->value("rtol", snes_rtol);
+    snes_stol = it->value("stol", snes_stol);
     snes_maxit = it->value("maxit", snes_maxit);
   }
-  PetscCall(
-    SNESSetTolerances(snes, snes_atol, snes_rtol, stol, snes_maxit, maxf));
+  PetscCall(SNESSetTolerances(snes, snes_atol, snes_rtol, snes_stol, snes_maxit, maxf));
   PetscCall(SNESSetDivergenceTolerance(snes, divtol));
   PetscCall(SNESSetFunction(snes, NULL, Simulation::form_iteration, this));
   PetscCall(SNESSetFromOptions(snes));
@@ -74,11 +70,8 @@ PetscErrorCode Simulation::initialize_implementation()
 
   PetscCheck(max_depth >= 0 && max_depth <= 30, PETSC_COMM_WORLD,
     PETSC_ERR_ARG_OUTOFRANGE, "max_substep_depth must be between 0 and 30");
-  PetscReal field_atol, field_rtol;
-  PetscCall(SNESGetTolerances(snes, &field_atol, &field_rtol, nullptr, nullptr, nullptr));
 
   for (auto& sort : particles_) {
-    sort->set_field_tolerances(field_atol, field_rtol);
     sort->set_substepping(substepping, max_depth);
     sort->set_coord_is_gc(is_gc_coord);
     sort->set_fail_on_any_push_nonconvergence(is_fail_any_push);
@@ -209,7 +202,7 @@ PetscErrorCode Simulation::prepare_particles()
   PetscFunctionBeginUser;
   for (auto& sort : particles_)
     PetscCall(sort->prepare_storage());
-  mass_matrix_is_current = false;
+  mass_matrix.invalidate();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -410,54 +403,58 @@ PetscErrorCode Simulation::form_preconditioned_step(SNES npc, Vec vx)
   PetscFunctionBeginUser;
   Simulation* simulation;
   PetscCall(SNESShellGetContext(npc, &simulation));
-  Simulation& s = *simulation;
+  PetscCall(simulation->impl_form_preconditioned_step(npc, vx));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
 
+PetscErrorCode Simulation::impl_form_preconditioned_step(SNES npc, Vec vx)
+{
+  PetscFunctionBeginUser;
   Vec vf, F_E, F_B, rhs, dE;
   PetscCall(SNESGetFunction(npc, &vf, nullptr, nullptr));
-  PetscCall(DMGetGlobalVector(s.da, &F_E));
-  PetscCall(DMGetGlobalVector(s.da, &F_B));
-  PetscCall(DMGetGlobalVector(s.da, &rhs));
-  PetscCall(DMGetGlobalVector(s.da, &dE));
+  PetscCall(DMGetGlobalVector(da, &F_E));
+  PetscCall(DMGetGlobalVector(da, &F_B));
+  PetscCall(DMGetGlobalVector(da, &rhs));
+  PetscCall(DMGetGlobalVector(da, &dE));
 
-  PetscCall(s.from_snes(vx, s.E_hk, s.B_hk));
-  PetscCall(s.from_snes(vf, F_E, F_B));
+  PetscCall(from_snes(vx, E_hk, B_hk));
+  PetscCall(from_snes(vf, F_E, F_B));
 
   // L at the step midpoints with the tensors of the last push.
-  if (!s.mass_matrix_is_current || s.mass_matrix.forms_every_iteration()) {
-    PetscCall(s.mass_matrix.form(s.interfaces::Simulation::particles_));
-    s.mass_matrix_is_current = true;
+  if (mass_matrix.needs_form()) {
+    PetscCall(mass_matrix.form(interfaces::Simulation::particles_));
 
-    if (s.mass_matrix.checks_response()) {
+    if (mass_matrix.checks_response()) {
       // The current J + rot M of F(E).
       auto form_current = [&]
       {
         PetscFunctionBeginUser;
-        PetscCall(s.form_current());
-        PetscCall(MatMultAdd(s.rotB, s.M, s.J, s.J));
+        PetscCall(this->form_current());
+        PetscCall(MatMultAdd(rotB, M, J, J));
         PetscFunctionReturn(PETSC_SUCCESS);
       };
-      PetscCall(s.mass_matrix.check_response(s.E_hk, s.J, form_current));
+      PetscCall(mass_matrix.check_response(E_hk, J, form_current));
     }
   }
 
   // (I + dt^2/4 rotB rotE + L) dE = -F(E) - dt/2 rotB F(B)
-  PetscCall(MatMult(s.rotB, F_B, rhs));
+  PetscCall(MatMult(rotB, F_B, rhs));
   PetscCall(VecScale(rhs, -0.5 * dt));
   PetscCall(VecAXPY(rhs, -1, F_E));
 
-  PetscCall(s.mass_matrix.solve(rhs, dE));
+  PetscCall(mass_matrix.solve(rhs, dE));
 
   // dB = -F(B) - dt/2 rotE dE
-  PetscCall(VecAXPY(s.E_hk, 1, dE));
-  PetscCall(MatMult(s.rotE, dE, s.rE));
-  PetscCall(VecAXPY(s.B_hk, -1, F_B));
-  PetscCall(VecAXPY(s.B_hk, -0.5 * dt, s.rE));
-  PetscCall(s.to_snes(s.E_hk, s.B_hk, vx));
+  PetscCall(VecAXPY(E_hk, 1, dE));
+  PetscCall(MatMult(rotE, dE, rE));
+  PetscCall(VecAXPY(B_hk, -1, F_B));
+  PetscCall(VecAXPY(B_hk, -0.5 * dt, rE));
+  PetscCall(to_snes(E_hk, B_hk, vx));
 
-  PetscCall(DMRestoreGlobalVector(s.da, &F_E));
-  PetscCall(DMRestoreGlobalVector(s.da, &F_B));
-  PetscCall(DMRestoreGlobalVector(s.da, &rhs));
-  PetscCall(DMRestoreGlobalVector(s.da, &dE));
+  PetscCall(DMRestoreGlobalVector(da, &F_E));
+  PetscCall(DMRestoreGlobalVector(da, &F_B));
+  PetscCall(DMRestoreGlobalVector(da, &rhs));
+  PetscCall(DMRestoreGlobalVector(da, &dE));
 
   PetscCall(SNESComputeFunction(npc, vx, vf));
   PetscFunctionReturn(PETSC_SUCCESS);

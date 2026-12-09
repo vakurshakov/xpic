@@ -14,8 +14,6 @@ PetscErrorCode Simulation::initialize_implementation()
 
   PetscCall(init_snes());
   PetscCall(init_particles(*this, particles_));
-  for (auto& sort : particles_)
-    sort->set_field_tolerances(atol, rtol);
 
   diagnostics_.emplace_back(std::make_unique<ConvergenceHistory>(*this));
 
@@ -105,41 +103,45 @@ PetscErrorCode Simulation::form_preconditioned_step(SNES npc, Vec vx)
   PetscFunctionBeginUser;
   Simulation* simulation;
   PetscCall(SNESShellGetContext(npc, &simulation));
-  Simulation& s = *simulation;
+  PetscCall(simulation->impl_form_preconditioned_step(npc, vx));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
 
+PetscErrorCode Simulation::impl_form_preconditioned_step(SNES npc, Vec vx)
+{
+  PetscFunctionBeginUser;
   Vec vf, rhs, dE;
   PetscCall(SNESGetFunction(npc, &vf, nullptr, nullptr));
-  PetscCall(DMGetGlobalVector(s.da, &rhs));
-  PetscCall(DMGetGlobalVector(s.da, &dE));
+  PetscCall(DMGetGlobalVector(da, &rhs));
+  PetscCall(DMGetGlobalVector(da, &dE));
 
   // L at the step midpoints with the tensors of the last push.
-  if (!s.mass_matrix_is_current || s.mass_matrix.forms_every_iteration()) {
-    PetscCall(s.mass_matrix.form(s.interfaces::Simulation::particles_));
-    s.mass_matrix_is_current = true;
+  if (mass_matrix.needs_form()) {
+    PetscCall(mass_matrix.form(interfaces::Simulation::particles_));
 
-    if (s.mass_matrix.checks_response()) {
+    if (mass_matrix.checks_response()) {
       // `E_hk` is the iterate x of the check.
       auto form_current = [&]
       {
         PetscFunctionBeginUser;
-        PetscCall(DMGlobalToLocal(s.da, s.E_hk, INSERT_VALUES, s.E_loc));
-        PetscCall(s.clear_sources());
-        PetscCall(s.form_current());
+        PetscCall(DMGlobalToLocal(da, E_hk, INSERT_VALUES, E_loc));
+        PetscCall(clear_sources());
+        PetscCall(this->form_current());
         PetscFunctionReturn(PETSC_SUCCESS);
       };
-      PetscCall(s.decomp_snes(s.E_hk, s.B_hk, vx));
-      PetscCall(s.mass_matrix.check_response(s.E_hk, s.J, form_current));
+      PetscCall(decomp_snes(E_hk, B_hk, vx));
+      PetscCall(mass_matrix.check_response(E_hk, J, form_current));
     }
   }
 
   // (matM + L) dE = -F(E)
   PetscCall(VecCopy(vf, rhs));
   PetscCall(VecScale(rhs, -1));
-  PetscCall(s.mass_matrix.solve(rhs, dE));
+  PetscCall(mass_matrix.solve(rhs, dE));
   PetscCall(VecAXPY(vx, 1, dE));
 
-  PetscCall(DMRestoreGlobalVector(s.da, &rhs));
-  PetscCall(DMRestoreGlobalVector(s.da, &dE));
+  PetscCall(DMRestoreGlobalVector(da, &rhs));
+  PetscCall(DMRestoreGlobalVector(da, &dE));
 
   PetscCall(SNESComputeFunction(npc, vx, vf));
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -181,7 +183,7 @@ PetscErrorCode Simulation::init_iteration()
   PetscFunctionBeginUser;
   for (auto& sort : particles_)
     PetscCall(sort->prepare_storage());
-  mass_matrix_is_current = false;
+  mass_matrix.invalidate();
 
   // Solution is initialized with guess before it is passed into `SNESSolve()`.
   // The simplest choice is: (E^{n+1/2, k=0}, B^{n+1/2, k=0}) = (E^{n}, B^{n}).

@@ -57,6 +57,7 @@ protected:
   PetscErrorCode to_snes(Vec vE, Vec vB, Vec v);
 
   static PetscErrorCode form_preconditioned_step(SNES npc, Vec vx);
+  PetscErrorCode impl_form_preconditioned_step(SNES npc, Vec vx);
 
   Vec B_hk;  // Midpoint magnetic field iterate.
   Vec E_hk;  // Midpoint electric field iterate.
@@ -84,8 +85,7 @@ protected:
 
   PetscReal a_MB0 = 0;  // (M * B) at the particle push, for `EnergyConservation`.
 
-  MassMatrix mass_matrix;               // Shell right preconditioner of `snes`.
-  bool mass_matrix_is_current = false;  // L is formed at this time step.
+  MassMatrix mass_matrix;  // Shell right preconditioner of `snes`.
 
   friend class EnergyConservation;
   friend class ConvergenceHistory;

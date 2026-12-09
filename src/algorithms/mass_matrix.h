@@ -36,6 +36,12 @@ public:
   PetscErrorCode form(
     const std::vector<std::shared_ptr<interfaces::Particles>>& sorts);
 
+  /// @brief Marks L as outdated, called at the start of a time step.
+  void invalidate();
+
+  /// @brief L is outdated, or `"every_iteration"` forms it at every call.
+  bool needs_form() const;
+
   PetscErrorCode solve(Vec rhs, Vec dE);
 
   /// @brief Compares L v with the response dt/2 (J(E + eps v) - J(E)) / eps
@@ -43,7 +49,6 @@ public:
   PetscErrorCode check_response(
     Vec E, Vec J, const std::function<PetscErrorCode()>& form_current);
 
-  bool forms_every_iteration() const;
   bool checks_response() const;
 
   /// @brief |L v - dt/2 dJ| / |dt/2 dJ| of the last `check_response()`.
@@ -60,6 +65,7 @@ private:
   bool every_iteration = false;
   bool check = false;
   bool quasi_newton = false;
+  bool is_current = false;       // L is formed at this time step.
   PetscReal response_error = 0;  // Of the last `check_response()`.
 
   // Profiler events

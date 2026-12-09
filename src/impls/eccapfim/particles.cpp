@@ -51,12 +51,6 @@ PetscInt Particles::get_maximum_number_of_traversed_cells() const
   return maxcell;
 }
 
-void Particles::set_field_tolerances(PetscReal atol, PetscReal rtol)
-{
-  field_atol = atol;
-  field_rtol = rtol;
-}
-
 void Particles::set_push_tolerances(PetscReal atol, PetscReal rtol)
 {
   push_atol = atol;
@@ -115,7 +109,7 @@ PetscErrorCode Particles::form_iteration()
   PetscCall(storage.get_previous(f));
   const PointArrays arrays(f);
   const PointArrays arrays_prev(f, "_prev");
-  PetscReal* response_arr = f.data.contains("response") ? f["response"] : nullptr;
+  PetscReal* response_arr = MassMatrix::requested() ? f["response"] : nullptr;
 
 #pragma omp parallel reduction(+ : avgit, avgcell), reduction(max : maxcell)
   {

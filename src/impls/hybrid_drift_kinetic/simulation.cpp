@@ -6,18 +6,6 @@
 
 namespace hybrid_drift_kinetic {
 
-PetscErrorCode Simulation::initialize_implementation()
-{
-  PetscFunctionBeginUser;
-  PetscCall(drift_kinetic::Simulation::initialize_implementation());
-
-  PetscReal field_atol, field_rtol;
-  PetscCall(SNESGetTolerances(snes, &field_atol, &field_rtol, nullptr, nullptr, nullptr));
-  for (auto& sort : kinetic_particles_)
-    sort->set_field_tolerances(field_atol, field_rtol);
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
 PetscErrorCode Simulation::init_diagnostics()
 {
   PetscFunctionBeginUser;

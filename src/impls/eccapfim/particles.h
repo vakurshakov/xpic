@@ -24,7 +24,6 @@ public:
   PetscReal get_average_number_of_traversed_cells() const;
   PetscInt get_maximum_number_of_traversed_cells() const;
 
-  void set_field_tolerances(PetscReal atol, PetscReal rtol);
   void set_push_tolerances(PetscReal atol, PetscReal rtol);
 
 protected:
@@ -37,9 +36,6 @@ protected:
   PetscReal avgit = 0;
   PetscReal avgcell = 0;
   PetscInt maxcell = 0;
-
-  PetscReal field_atol = 0;  // SNES tolerances of the field residual.
-  PetscReal field_rtol = 0;
 
   // Crank-Nicolson push: `push_atol` is an absolute velocity residual,
   // `push_rtol` is relative to the initial residual `r0`.

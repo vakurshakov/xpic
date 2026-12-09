@@ -73,7 +73,7 @@ PetscErrorCode Particles::form_iteration()
   PetscCall(storage.get_previous(f));
   const DkPointArrays arrays(f);
   const DkPointArrays arrays_prev(f, "_prev");
-  PetscReal* response_arr = f.data.contains("response") ? f["response"] : nullptr;
+  PetscReal* response_arr = MassMatrix::requested() ? f["response"] : nullptr;
 
   // Failed trial pushes are expected, they are bisected or counted as invalid
   // particles by `PushStatistics::finish()`, so they are not printed.
@@ -302,12 +302,6 @@ void Particles::set_fail_on_any_push_nonconvergence(bool value)
 bool Particles::get_fail_on_any_push_nonconvergence() const
 {
   return fail_on_any_push_nonconvergence;
-}
-
-void Particles::set_field_tolerances(PetscReal atol, PetscReal rtol)
-{
-  field_atol = atol;
-  field_rtol = rtol;
 }
 
 void Particles::set_push_tolerances(PetscReal atol, PetscReal rtol)

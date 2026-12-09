@@ -117,12 +117,16 @@ PetscErrorCode solve_quasi_newton(SNES snes, Vec x)
 
 bool MassMatrix::requested()
 {
-  const std::string name = get_preconditioner_config().value("name", "none");
+  static const bool is_requested = []
+  {
+    const std::string name = get_preconditioner_config().value("name", "none");
 
-  PetscCheckAbort(name == "none" || name == "mass_matrix", PETSC_COMM_WORLD, PETSC_ERR_ARG_WRONG,
-    "Unknown \"FieldSolver\": {\"preconditioner\": {\"name\": \"%s\"}}, expected \"none\" or \"mass_matrix\"", name.c_str());
+    PetscCheckAbort(name == "none" || name == "mass_matrix", PETSC_COMM_WORLD, PETSC_ERR_ARG_WRONG,
+      "Unknown \"FieldSolver\": {\"preconditioner\": {\"name\": \"%s\"}}, expected \"none\" or \"mass_matrix\"", name.c_str());
 
-  return name == "mass_matrix";
+    return name == "mass_matrix";
+  }();
+  return is_requested;
 }
 
 PetscErrorCode MassMatrix::initialize(DM da, const World& world, Mat matM)
@@ -285,7 +289,18 @@ PetscErrorCode MassMatrix::form(
   PetscCall(MatAXPY(matA, 1, matM, SUBSET_NONZERO_PATTERN));
   PetscCall(KSPSetOperators(ksp, matA, matA));
   PetscCall(Profiler::pop_event(event_assemble));
+  is_current = true;
   PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+void MassMatrix::invalidate()
+{
+  is_current = false;
+}
+
+bool MassMatrix::needs_form() const
+{
+  return !is_current || every_iteration;
 }
 
 PetscErrorCode MassMatrix::solve(Vec rhs, Vec dE)
@@ -350,11 +365,6 @@ PetscErrorCode MassMatrix::check_response(
   PetscCall(DMRestoreGlobalVector(da, &J0));
   PetscCall(DMRestoreGlobalVector(da, &Lv));
   PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-bool MassMatrix::forms_every_iteration() const
-{
-  return every_iteration;
 }
 
 bool MassMatrix::checks_response() const
