@@ -292,16 +292,6 @@ EnergyConservation::EnergyConservation(const Simulation& simulation)
 {
 }
 
-PetscErrorCode EnergyConservation::calculate_field_change()
-{
-  PetscFunctionBeginUser;
-  PetscCall(::Energy::calculate_field_change());
-  // B0 may carry a perturbation with rot B0 != 0, then B0.dB does not vanish
-  // on the grid and only the full field closes the balance.
-  dB = dB_total;
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
 PetscErrorCode EnergyConservation::fill_energy_cons(PetscInt t)
 {
   PetscFunctionBeginUser;

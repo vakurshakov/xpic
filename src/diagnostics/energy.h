@@ -20,7 +20,7 @@ protected:
   PetscErrorCode calculate_field();
   PetscErrorCode calculate_kinetic();
 
-  virtual PetscErrorCode calculate_field_change();
+  PetscErrorCode calculate_field_change();
 
   virtual PetscErrorCode fill_energy(PetscInt t);
   virtual PetscErrorCode fill_energy_cons(PetscInt t);

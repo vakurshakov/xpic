@@ -317,8 +317,10 @@ PetscErrorCode Simulation::form_function(Vec vf)
   PetscCall(DMGetGlobalVector(da, &E_f));
   PetscCall(DMGetGlobalVector(da, &B_f));
 
-  // F(E) = (E^{n+1/2,k} - E^{n}) + (0.5 * dt) * (J^{n+1/2,k} - rot(B^{n+1/2,k} - M^{n+1/2,k}))
+  // F(E) = (E^{n+1/2,k} - E^{n}) + (0.5 * dt) * (J^{n+1/2,k} - rot(B^{n+1/2,k} - B0 - M^{n+1/2,k})),
+  // B0 is supported by external currents, as in the other models.
   PetscCall(VecWAXPY(rB, -1, M, B_hk));
+  PetscCall(VecAXPY(rB, -1, B0));
   PetscCall(MatMult(rotB, rB, rE));
   PetscCall(VecWAXPY(E_f, -1, E, E_hk));
   PetscCall(VecAXPY(E_f, +0.5 * dt, J));
