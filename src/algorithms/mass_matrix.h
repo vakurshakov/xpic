@@ -10,6 +10,10 @@
 /// Maxwell equations (matM + L) dE = rhs. As in ECsim, L is stored by nodes:
 /// each node of the component c1 keeps the 3x3 blocks M^{c1 c2}_{g, g + d}
 /// over the offsets d to the nodes coupled by one particle.
+/// @todo `box` (local cells + 3) and the index mapping assume periodic
+/// boundaries on all axes, non-periodic ones (PEC, open) need their own
+/// boundary slots. The sparsity pattern is fixed to `mm_node` values per
+/// node, so empty cells (vacuum) pass explicit zeros to PETSc.
 class MassMatrix {
 public:
   /// @brief `"FieldSolver": {"preconditioner": {"name": "mass_matrix"}}`,
