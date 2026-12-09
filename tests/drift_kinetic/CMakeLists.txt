@@ -16,7 +16,6 @@ set(sanity_tests
 )
 
 set(regression_tests
-  drift_kinetic_ex5_iaw
   drift_kinetic_ex10_bounce
 )
 

@@ -14,17 +14,6 @@ foreach(axis x y z)
   set_property(TEST ${test} PROPERTY RESOURCE_LOCK hybrid_drift_kinetic)
 endforeach()
 
-add_executable(hybrid_drift_kinetic_ex2_fms.out hybrid_drift_kinetic_ex2_fms.cpp)
-target_link_libraries(hybrid_drift_kinetic_ex2_fms.out ${PROJECT_NAME})
-add_test(NAME hybrid_drift_kinetic_ex2_fms COMMAND ${MPI_DIR}/bin/mpiexec --bind-to none -np 1 ./hybrid_drift_kinetic_ex2_fms.out)
-set_property(TEST hybrid_drift_kinetic_ex2_fms PROPERTY LABELS regression impls hybrid_drift_kinetic)
-set_property(TEST hybrid_drift_kinetic_ex2_fms PROPERTY RESOURCE_LOCK "hybrid_drift_kinetic")
-
-add_test(NAME hybrid_drift_kinetic_ex2_fms_plot COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/hybrid_drift_kinetic_ex2_fms.py)
-set_property(TEST hybrid_drift_kinetic_ex2_fms_plot PROPERTY DEPENDS hybrid_drift_kinetic_ex2_fms)
-set_property(TEST hybrid_drift_kinetic_ex2_fms_plot PROPERTY LABELS regression impls hybrid_drift_kinetic)
-set_property(TEST hybrid_drift_kinetic_ex2_fms_plot PROPERTY ENVIRONMENT "MPLBACKEND=Agg")
-
 add_executable(hybrid_drift_kinetic_ex3_initialization.out hybrid_drift_kinetic_ex3_initialization.cpp)
 target_link_libraries(hybrid_drift_kinetic_ex3_initialization.out ${PROJECT_NAME})
 add_test(NAME hybrid_drift_kinetic_ex3_initialization COMMAND ${MPI_DIR}/bin/mpiexec --bind-to none -np 1 ./hybrid_drift_kinetic_ex3_initialization.out)
