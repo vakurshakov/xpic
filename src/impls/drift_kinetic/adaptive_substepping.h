@@ -34,7 +34,11 @@ class AdaptiveSubstepping {
 public:
   AdaptiveSubstepping(PetscReal dt, PetscReal charge_weight,
     PetscReal particle_weight, PetscInt max_depth, PushStatistics& stats,
-    PetscInt phase_push, PetscInt phase_decompose);
+    PetscInt phase_push, PetscInt phase_decompose, bool with_response);
+
+  /// @brief dt/2 dJ/dE of the particle of the last `process()` for the frozen
+  /// positions, summed over the substeps, zero if the particle is invalid.
+  const PetscReal* get_response() const;
 
   void process(PointByField& current, const PointByField& previous,
     DriftKineticPush& push, DriftKineticEsirkepov& util);
@@ -55,6 +59,8 @@ private:
   PushStatistics& stats;
   PetscInt phase_push, phase_decompose;
   std::vector<Leaf> leaves;
+  bool with_response;
+  PetscReal response[3][3];  // Of the accepted leaves.
 };
 
 }  // namespace drift_kinetic

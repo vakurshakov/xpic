@@ -1,0 +1,199 @@
+{
+  "Simulation": "drift_kinetic",
+  "OutputDirectory": "results/drift_kinetic_iaw",
+  "DriftKineticPush": {
+    "coord_is_gc": true,
+    "fail_on_any_push_nonconvergence": true
+  },
+  "Geometry": {
+    "x": 4.0,
+    "y": 4.0,
+    "z": 32.0,
+    "t": 4800.0,
+    "dx": 1.0,
+    "dy": 1.0,
+    "dz": 1.0,
+    "dt": 5.0,
+    "diagnose_period": 10.0,
+    "da_boundary_x": "DM_BOUNDARY_PERIODIC",
+    "da_boundary_y": "DM_BOUNDARY_PERIODIC",
+    "da_boundary_z": "DM_BOUNDARY_PERIODIC"
+  },
+  "Particles": [
+    {
+      "sort_name": "electrons",
+      "Np": 8192,
+      "n": 1.0,
+      "q": -1.0,
+      "m": 1.0,
+      "Tx": 0.0,
+      "Ty": 0.0,
+      "Tz": 5.0
+    },
+    {
+      "sort_name": "ions",
+      "Np": 8192,
+      "n": 1.0,
+      "q": 1.0,
+      "m": 25.0,
+      "Tx": 0.0,
+      "Ty": 0.0,
+      "Tz": 0.1
+    }
+  ],
+  "Presets": [
+    {
+      "command": "SetField",
+      "field": "B",
+      "setter": {
+        "name": "SetUniformField",
+        "value": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "command": "SetField",
+      "field": "E",
+      "setter": {
+        "name": "SetCosineField",
+        "amplitude": [
+          0.0,
+          0.0,
+          5.655683751238221e-05
+        ],
+        "wave_number": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "command": "SetParticlesIonAcousticWave",
+      "particles": "electrons",
+      "wave_number": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "density_amplitude": [
+        0.0,
+        0.0,
+        0.02998922088345138
+      ],
+      "density_phase": [
+        0.0,
+        0.0,
+        -2.8860882321865966
+      ],
+      "force_electric_amplitude": 5.637536721003667e-05,
+      "omega_real": 0.003930408380675381,
+      "gamma": 0.00047291325876081436
+    },
+    {
+      "command": "SetParticlesIonAcousticWave",
+      "particles": "ions",
+      "wave_number": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "density_amplitude": [
+        0.0,
+        0.0,
+        0.029999999999999995
+      ],
+      "density_phase": [
+        0.0,
+        0.0,
+        -2.886182086076022
+      ],
+      "force_electric_amplitude": 5.637536721003667e-05,
+      "omega_real": 0.003930408380675381,
+      "gamma": 0.00047291325876081436
+    }
+  ],
+  "Diagnostics": [
+    {
+      "diagnostic": "FieldView",
+      "field": "E",
+      "out_dir": "E"
+    },
+    {
+      "diagnostic": "FieldView",
+      "field": "B",
+      "out_dir": "B"
+    },
+    {
+      "diagnostic": "FieldView",
+      "field": "electrons/J",
+      "out_dir": "electrons/J"
+    },
+    {
+      "diagnostic": "FieldView",
+      "field": "ions/J",
+      "out_dir": "ions/J"
+    },
+    {
+      "diagnostic": "DistributionMoment",
+      "particles": "electrons",
+      "moment": "density",
+      "out_dir": "electrons/density"
+    },
+    {
+      "diagnostic": "DistributionMoment",
+      "particles": "electrons",
+      "moment": "temperature_parallel",
+      "out_dir": "electrons/temperature_parallel"
+    },
+    {
+      "diagnostic": "DistributionMoment",
+      "particles": "ions",
+      "moment": "density",
+      "out_dir": "ions/density"
+    },
+    {
+      "diagnostic": "DistributionMoment",
+      "particles": "ions",
+      "moment": "temperature_parallel",
+      "out_dir": "ions/temperature_parallel"
+    },
+    {
+      "diagnostic": "DistributionFunction",
+      "particles": "electrons",
+      "out_dir": "electrons/distribution_function",
+      "v_parallel": {
+        "min": -0.7913425882489307,
+        "max": 0.7913425882489307,
+        "bins": 3000
+      },
+      "mu_p": {
+        "min": 0.0,
+        "max": 0.23483365949119372,
+        "bins": 1
+      },
+      "diagnose_period": 10.0,
+      "max_frames": 5
+    },
+    {
+      "diagnostic": "DistributionFunction",
+      "particles": "ions",
+      "out_dir": "ions/distribution_function",
+      "v_parallel": {
+        "min": -0.022382548415701312,
+        "max": 0.022382548415701312,
+        "bins": 192
+      },
+      "mu_p": {
+        "min": 0.0,
+        "max": 0.0023483365949119373,
+        "bins": 1
+      },
+      "diagnose_period": 10.0,
+      "max_frames": 5
+    }
+  ]
+}

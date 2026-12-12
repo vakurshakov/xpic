@@ -8,7 +8,8 @@
 #include "src/utils/vector3.h"
 
 
-/// @brief Fills `field` with `setup`; if `field0` is given, adds the result to it.
+/// @brief Fills `field` with `setup`; if `field0` is given, adds the change of
+/// `field` to it.
 /// @todo Simulation should be passed
 class SetField : public interfaces::Command {
 public:

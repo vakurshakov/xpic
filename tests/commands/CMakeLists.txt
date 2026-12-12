@@ -4,6 +4,7 @@ set(tests
   dampen_fields
   remove_particles
   set_field
+  set_field_background
   set_particles
   set_particles_iaw
   set_particles_qs

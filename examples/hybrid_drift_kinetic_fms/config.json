@@ -1,0 +1,107 @@
+{
+  "Simulation": "hybrid_drift_kinetic",
+  "OutputDirectory": "results/hybrid_drift_kinetic_fms",
+  "DriftKineticPush": {
+    "coord_is_gc": true,
+    "substepping": true
+  },
+  "FieldSolver": {
+    "preconditioner": {
+      "name": "mass_matrix",
+      "every_iteration": true
+    }
+  },
+  "Geometry": {
+    "x": 320.0,
+    "y": 40.0,
+    "z": 40.0,
+    "t": 30750.0,
+    "dx": 10.0,
+    "dy": 10.0,
+    "dz": 10.0,
+    "dt": 50.0,
+    "diagnose_period": 400.0,
+    "da_boundary_x": "DM_BOUNDARY_PERIODIC",
+    "da_boundary_y": "DM_BOUNDARY_PERIODIC",
+    "da_boundary_z": "DM_BOUNDARY_PERIODIC"
+  },
+  "Particles": [
+    {
+      "sort_name": "ions",
+      "model": "kinetic",
+      "Np": 64,
+      "n": 1.0,
+      "q": 1.0,
+      "m": 100.0,
+      "T": 1.0
+    },
+    {
+      "sort_name": "electrons",
+      "model": "drift_kinetic",
+      "Np": 64,
+      "n": 1.0,
+      "q": -1.0,
+      "m": 1.0,
+      "T": 1.0
+    }
+  ],
+  "Presets": [
+    {
+      "command": "SetField",
+      "field": "B",
+      "setter": {
+        "name": "SetUniformField",
+        "value": [
+          0.0,
+          0.0,
+          0.2
+        ]
+      }
+    },
+    {
+      "command": "SetField",
+      "field": "B",
+      "setter": {
+        "name": "SetGeneralCosineField",
+        "amplitude": [
+          0.0,
+          0.0,
+          0.01
+        ],
+        "wave_number": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "command": "SetParticles",
+      "particles": "ions",
+      "paired_with": "electrons",
+      "coordinate": {
+        "name": "CoordinateInBox"
+      },
+      "momentum": {
+        "name": "MaxwellianMomentum",
+        "tov": true
+      },
+      "momentum_paired": {
+        "name": "MaxwellianMomentum",
+        "tov": true
+      }
+    }
+  ],
+  "Diagnostics": [
+    {
+      "diagnostic": "FieldView",
+      "field": "B",
+      "out_dir": "B"
+    },
+    {
+      "diagnostic": "FieldView",
+      "field": "E",
+      "out_dir": "E"
+    }
+  ]
+}

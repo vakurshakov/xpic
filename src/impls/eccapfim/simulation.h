@@ -4,6 +4,7 @@
 #include <petscsnes.h>
 
 #include "src/interfaces/simulation.h"
+#include "src/algorithms/mass_matrix.h"
 #include "src/diagnostics/table_diagnostic.h"
 #include "src/impls/eccapfim/particles.h"
 
@@ -11,8 +12,7 @@
 
 namespace eccapfim {
 
-#define SNES_ITERATE_B       0
-#define SNES_PRECONDITIONING 0
+#define SNES_ITERATE_B 0
 
 class Simulation : public interfaces::Simulation {
 public:
@@ -36,14 +36,14 @@ private:
   PetscErrorCode init_snes();
   PetscErrorCode init_log();
 
+  static PetscErrorCode form_preconditioned_step(SNES npc, Vec vx);
+  PetscErrorCode impl_form_preconditioned_step(SNES npc, Vec vx);
+
   // Iterative solution procedures
   PetscErrorCode init_iteration();
   PetscErrorCode push_particles();
   PetscErrorCode calc_iteration();
   PetscErrorCode after_iteration();
-
-  static PetscErrorCode form_prediction(SNES npc, Vec x);
-  PetscErrorCode impl_form_prediction(Vec vx);
 
   /**
    * @brief Evaluates nonlinear function F(x^k), namely the system of
@@ -57,9 +57,6 @@ private:
    */
   static PetscErrorCode form_iteration(SNES snes, Vec x, Vec f, void* ctx);
   PetscErrorCode impl_form_iteration(Vec x, Vec f);
-
-  static PetscErrorCode mat_mult(Mat mat, Vec x, Vec y);
-  PetscErrorCode impl_mat_mult(Vec x, Vec y);
 
   PetscErrorCode clear_sources();
   PetscErrorCode form_current();
@@ -80,21 +77,7 @@ private:
   Vec E_hk;
   Vec B_hk;
 
-  // Simplified matrix storage, used for preconditioning if needed
-  SNES npc;
-  KSP ksp;
-  DM nda;
-  Vec nsol;
-
-  Vec I;
-  Vec I_loc;
-  PetscReal**** I_arr;
-
-  Vec nLv;
-  Vec nLv_loc;
-  PetscReal**** nLv_arr;
-
-  Mat nLm;
+  MassMatrix mass_matrix;  // Shell right preconditioner of `snes`.
 
   std::vector<PetscReal> conv_hist;
 
@@ -102,10 +85,8 @@ private:
   PetscInt stage_form_current;
   PetscInt stage_form_function;
   PetscInt event_clear_sources;
-  PetscInt event_form_precond;
   PetscInt event_comp_snes;
   PetscInt event_decomp_snes;
-  PetscInt event_mat_mult;
 
 
   friend class ConvergenceHistory;
