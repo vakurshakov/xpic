@@ -12,9 +12,12 @@ SetField::SetField(Vec field, Vec field0, const Stagger& stagger, Setter&& setup
 PetscErrorCode SetField::execute(PetscInt /* t */)
 {
   PetscFunctionBeginUser;
+  // `field0` gets only the change of `field`, setters may add to it.
+  if (field0)
+    PetscCall(VecAXPY(field0, -1, field));
   PetscCall(setup(field, stagger));
   if (field0)
-    PetscCall(VecAXPY(field0, 1.0, field));
+    PetscCall(VecAXPY(field0, +1, field));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

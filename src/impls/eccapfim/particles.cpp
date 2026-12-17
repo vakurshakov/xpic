@@ -1,8 +1,9 @@
 #include "particles.h"
 
+#include "src/interfaces/simulation.h"
 #include "src/algorithms/crank_nicolson_push.h"
 #include "src/algorithms/implicit_esirkepov.h"
-#include "src/interfaces/simulation.h"
+#include "src/algorithms/mass_matrix.h"
 #include "src/utils/profiler.h"
 
 namespace eccapfim {
@@ -23,6 +24,8 @@ PetscErrorCode Particles::initialize()
   PetscCall(storage.register_attribute("p", 3));
   PetscCall(storage.register_previous("r"));
   PetscCall(storage.register_previous("p"));
+  if (MassMatrix::requested())
+    PetscCall(storage.register_attribute("response", 9));
   PetscCall(storage.commit_attributes());
 
   // `push` is the update of a Crank-Nicolson iteration, without `set_fields()`
@@ -48,84 +51,10 @@ PetscInt Particles::get_maximum_number_of_traversed_cells() const
   return maxcell;
 }
 
-void Particles::set_field_tolerances(PetscReal atol, PetscReal rtol)
+void Particles::set_push_tolerances(PetscReal atol, PetscReal rtol)
 {
-  field_atol = atol;
-  field_rtol = rtol;
-}
-
-
-PetscErrorCode Particles::form_prediction(PetscReal**** I_arr, PetscReal**** L_arr)
-{
-  PetscFunctionBeginUser;
-  PetscReal q = parameters.q;
-  PetscReal m = parameters.m;
-  PetscReal mpw = parameters.n / (PetscReal)parameters.Np;
-
-  ParticleStorage::Attributes f;
-  PetscCall(storage.get_attributes(f));
-  const PointArrays arrays(f);
-  const std::vector<PetscInt>& offsets = storage.cell_offsets();
-
-  // #pragma omp parallel for
-  for (PetscInt g = 0; g < world.size.elements_product(); ++g) {
-    if (offsets[g] == offsets[g + 1])
-      continue;
-
-    PetscInt x, y, z;
-    x = world.start[X] + g % world.size[X];
-    y = world.start[Y] + (g / world.size[X]) % world.size[Y];
-    z = world.start[Z] + (g / world.size[X]) / world.size[Y];
-
-    Vector3R b = B_arr[z][y][x] * ((0.5 * dt) * q / m);
-    PetscInt Ng = offsets[g + 1] - offsets[g];
-    PetscReal A_p = 0.25 * dt * dt * mpw * Ng * q * q / m / (1 + b.squared());
-
-    PetscReal matB[3][3]{
-      {1.0 + b[X] * b[X], +b[Z] + b[X] * b[Y], -b[Y] + b[X] * b[Z]},
-      {-b[Z] + b[Y] * b[X], 1.0 + b[Y] * b[Y], +b[X] + b[Y] * b[Z]},
-      {+b[Y] + b[Z] * b[X], -b[X] + b[Z] * b[Y], 1.0 + b[Z] * b[Z]},
-    };
-
-    PetscReal* I_v = I_arr[z][y][x];
-    PetscReal* L_v = L_arr[z][y][x];
-
-    PetscInt c1, c2, in, jn, kn, is, js, ks;
-    PetscReal xn, yn, zn, xs, ys, zs;
-
-    for (c1 = 0; c1 < 3; c1++) {
-      for (c2 = 0; c2 < 3; c2++)
-        L_v[c1 * 3 + c2] += A_p * matB[c1][c2];
-    }
-
-    for (PetscInt i = offsets[g]; i < offsets[g + 1]; i++) {
-      const auto& [r, v] = arrays.load(i);
-
-      Vector3R I_p =
-        q * mpw / (1. + b.squared()) * (v + v.cross(b) + v.dot(b) * b);
-
-      xn = r[X] / dx;
-      yn = r[Y] / dy;
-      zn = r[Z] / dz;
-      xs = xn - 0.5;
-      ys = yn - 0.5;
-      zs = zn - 0.5;
-
-      in = (PetscInt)floor(xn);
-      jn = (PetscInt)floor(yn);
-      kn = (PetscInt)floor(zn);
-      is = (PetscInt)floor(xs);
-      js = (PetscInt)floor(ys);
-      ks = (PetscInt)floor(zs);
-
-      I_v[X] += I_p[X];
-      I_v[Y] += I_p[Y];
-      I_v[Z] += I_p[Z];
-    }
-  }
-
-  PetscCall(storage.restore_attributes(f));
-  PetscFunctionReturn(PETSC_SUCCESS);
+  push_atol = atol;
+  push_rtol = rtol;
 }
 
 
@@ -180,6 +109,7 @@ PetscErrorCode Particles::form_iteration()
   PetscCall(storage.get_previous(f));
   const PointArrays arrays(f);
   const PointArrays arrays_prev(f, "_prev");
+  PetscReal* response_arr = MassMatrix::requested() ? f["response"] : nullptr;
 
 #pragma omp parallel reduction(+ : avgit, avgcell), reduction(max : maxcell)
   {
@@ -189,6 +119,13 @@ PetscErrorCode Particles::form_iteration()
     for (PetscInt i = 0; i < f.size; i++) {
       Point curr = arrays_prev.load(i);
       Point tmp = curr;
+
+      // dt/2 dJ/dE summed over the substeps for the frozen positions.
+      PetscReal(*response_p)[3] = nullptr;
+      if (response_arr) {
+        response_p = reinterpret_cast<PetscReal(*)[3]>(response_arr + 9 * i);
+        std::fill_n(response_arr + 9 * i, 9, 0);
+      }
 
       PetscReal tau = 0, dtau = 0, dtx, dty, dtz;
 
@@ -208,10 +145,6 @@ PetscErrorCode Particles::form_iteration()
         const PetscReal alpha = 0.5 * dtau * (q / m);
 
         const PetscInt cn_maxit = 30;
-        // `cn_rtol` is relative to the initial residual `r0`,
-        // `cn_atol` is the rounding error of |v| ~ c.
-        const PetscReal cn_atol = 1e-16;
-        const PetscReal cn_rtol = 1e-13;
 
         PetscInt it = 0, s;
         PetscReal rn, r0, d, ds, bs;
@@ -251,7 +184,7 @@ PetscErrorCode Particles::form_iteration()
         set_fields();
         rn = r0 = get_residue();
 
-        for (; rn > cn_atol + cn_rtol * r0 && it < cn_maxit; it++) {
+        for (; rn > push_atol + push_rtol * r0 && it < cn_maxit; it++) {
           Profiler::push_phase(phase_push);
           Vector3R a, b, w;
           a = alpha * E_p;
@@ -266,6 +199,9 @@ PetscErrorCode Particles::form_iteration()
           set_fields();
           rn = get_residue();
         }
+
+        if (response_p)
+          add_crank_nicolson_response(B_p, q / m, dtau, q * mpw, response_p);
 
         avgit += (PetscReal)it / size;
         avgcell += (PetscReal)(coords.size() - 1) / size;

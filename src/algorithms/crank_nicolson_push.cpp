@@ -70,3 +70,22 @@ void CrankNicolsonPush::process(PetscReal dt, Point& pn, const Point& p0)
   PetscCheckAbort(rn >= atol + rtol * r0, PETSC_COMM_WORLD, PETSC_ERR_USER,
     "CrankNicolsonPush::process() nonlinear iterations diverged with norm %e!", rn);
 }
+
+void add_crank_nicolson_response(const Vector3R& B, PetscReal qm, PetscReal dt,
+  PetscReal q_p, PetscReal R[3][3])
+{
+  const PetscReal alpha = 0.5 * dt * qm;
+  const Vector3R b = alpha * B;
+  const PetscReal A_p = 0.5 * dt * q_p * alpha / (1 + b.squared());
+
+  const PetscReal matB[3][3]{
+    {1 + b[X] * b[X], +b[Z] + b[X] * b[Y], -b[Y] + b[X] * b[Z]},
+    {-b[Z] + b[Y] * b[X], 1 + b[Y] * b[Y], +b[X] + b[Y] * b[Z]},
+    {+b[Y] + b[Z] * b[X], -b[X] + b[Z] * b[Y], 1 + b[Z] * b[Z]},
+  };
+
+  for (PetscInt c1 = 0; c1 < 3; c1++) {
+    for (PetscInt c2 = 0; c2 < 3; c2++)
+      R[c1][c2] += A_p * matB[c1][c2];
+  }
+}

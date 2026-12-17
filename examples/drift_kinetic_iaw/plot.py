@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Analysis tools for ``drift_kinetic_ex5_iaw``.
+"""Analysis tools for ``examples/drift_kinetic_iaw.json``.
 
 The script calculates the ion-acoustic kinetic dispersion relation, constructs
 the density and parallel-velocity response to an electric field, and compares
 the saved simulation diagnostics with linearized Vlasov-Poisson evolution.
 ``--model``, ``--model-pic`` and ``--phase`` read
-``tests/drift_kinetic/output/<test>/config.json`` and its diagnostic frames.
+``results/<run>/config.json`` (or ``<dir>/config.json`` for a directory path)
+and its diagnostic frames.
 
 The unperturbed distribution of every species is a one-dimensional Maxwellian
 
@@ -74,12 +75,16 @@ import sys
 
 import numpy as np
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-TEST_DIR = os.path.dirname(SCRIPT_DIR)
-REPO_DIR = os.path.abspath(os.path.join(TEST_DIR, "..", ".."))
-TOOLS_DIR = os.path.join(REPO_DIR, "tools")
+TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_DIR = os.path.dirname(TOOLS_DIR)
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
+
+
+def run_config_path(run):
+    """config.json of a run: a directory path, or a name under results/."""
+    run_dir = run if os.path.isdir(run) else os.path.join(REPO_DIR, "results", run)
+    return os.path.join(run_dir, "config.json")
 
 
 # NumPy >= 2.0 renamed trapz -> trapezoid; keep both working.
@@ -948,7 +953,7 @@ def field_view_dir(config, field="E"):
 
 
 def prepare_theory(testname, ic_frame=None):
-    """Load output/<testname>/config.json, extract plasma parameters and the
+    """Load the config.json of the run `testname`, extract plasma parameters and the
     loaded initial condition, solve the dispersion root, and build the complex
     first-harmonic amplitudes cn_hat, u_hat. Returns a context dict shared by the
     density (`--model`) and field (`--model_electric`) comparison modes.
@@ -958,7 +963,7 @@ def prepare_theory(testname, ic_frame=None):
 
     from lib.constants import const, init_constants
 
-    config_path = os.path.join(TEST_DIR, "output", testname, "config.json")
+    config_path = run_config_path(testname)
     if not os.path.isfile(config_path):
         raise SystemExit(f"config not found: {config_path}")
     init_constants(config_path)
@@ -1442,7 +1447,7 @@ def run_model(args):
 def compare_label(testname):
     """Legend label: everything after the drift_kinetic_ prefix.
 
-    drift_kinetic_ex5_iaw -> ex5_iaw.  A name without that prefix
+    drift_kinetic_iaw -> iaw.  A name without that prefix
     is used as it is, so runs from other suites stay distinguishable."""
     name = os.path.basename(str(testname).rstrip("/"))
     prefix = "drift_kinetic_"
@@ -4670,8 +4675,7 @@ def moment_matched_kinetic_parallel(species, z, v, wave, Lz):
 def run_phase(args):
     from lib.constants import const, init_constants
 
-    config_path = os.path.join(
-        TEST_DIR, "output", args.phase, "config.json")
+    config_path = run_config_path(args.phase)
     if not os.path.isfile(config_path):
         raise SystemExit(f"config not found: {config_path}")
     init_constants(config_path)
@@ -4939,8 +4943,8 @@ def build_parser():
                    help="theory mode (default): print dispersion root and initial "
                         "density/velocity amplitudes for the CLI parameters")
     p.add_argument("--model", default=None,
-                   help="model mode: test name (e.g. drift_kinetic_ex5_iaw); "
-                        "reads output/<name>/config.json and compares the exact "
+                   help="model mode: run name (e.g. drift_kinetic_iaw); "
+                        "reads results/<name>/config.json and compares the exact "
                         "kinetic n_s(z,t) against the run's density diagnostics")
     p.add_argument("--model-pic", default=None, metavar="TEST",
                    help="PIC-informed linear model: evolve only the first "

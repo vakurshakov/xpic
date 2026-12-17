@@ -24,6 +24,14 @@ PetscErrorCode SetFieldBuilder::build(const Configuration::json_t& info)
   std::string field;
   info.at("field").get_to(field);
 
+  const Configuration::json_t& setter = info.at("setter");
+
+  std::string name;
+  setter.at("name").get_to(name);
+
+  if (!available_setters.contains(name))
+    throw std::runtime_error("Unknown setter name " + name);
+
   Vec F = NULL;
   Vec F0 = NULL;
   const Stagger* stagger = NULL;
@@ -34,21 +42,15 @@ PetscErrorCode SetFieldBuilder::build(const Configuration::json_t& info)
   }
   else if (field == "B") {
     F = simulation_.B;
-    F0 = simulation_.B0;
+    // Cosine setters perturb B, the other setters build the background B0.
+    if (name != "SetCosineField" && name != "SetGeneralCosineField")
+      F0 = simulation_.B0;
     stagger = &yee_B;
   }
   else {
     throw std::runtime_error(
       "Unknown field name " + field + ", expected E or B");
   }
-
-  const Configuration::json_t& setter = info.at("setter");
-
-  std::string name;
-  setter.at("name").get_to(name);
-
-  if (!available_setters.contains(name))
-    throw std::runtime_error("Unknown setter name " + name);
 
   SetField::Setter setup;
 

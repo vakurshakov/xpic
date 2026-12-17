@@ -16,7 +16,6 @@ set(sanity_tests
 )
 
 set(regression_tests
-  drift_kinetic_ex5_iaw
   drift_kinetic_ex10_bounce
 )
 
@@ -118,3 +117,24 @@ add_executable(drift_kinetic_ex12_substeping.out drift_kinetic_ex12_substeping.c
 target_link_libraries(drift_kinetic_ex12_substeping.out ${PROJECT_NAME})
 add_test(NAME drift_kinetic_ex12_substeping COMMAND ${MPI_DIR}/bin/mpiexec -np 1 ./drift_kinetic_ex12_substeping.out)
 set_property(TEST drift_kinetic_ex12_substeping PROPERTY LABELS smoke impls drift_kinetic)
+
+# The mass matrix preconditioner with the default NGMRES, serial and decomposed.
+set(test drift_kinetic_ex14_preconditioner)
+add_executable(${test}.out ${test}.cpp)
+target_link_libraries(${test}.out ${PROJECT_NAME})
+add_test(NAME ${test} COMMAND ${MPI_DIR}/bin/mpiexec -np 1 ./${test}.out)
+set_property(TEST ${test} PROPERTY LABELS sanity impls drift_kinetic)
+set_property(TEST ${test} PROPERTY RESOURCE_LOCK "drift_kinetic")
+foreach(axis x y z)
+  add_test(NAME ${test}_mpi_${axis}2 COMMAND ${MPI_DIR}/bin/mpiexec -np 2 ./${test}.out -da_processors_${axis} 2)
+  set_property(TEST ${test}_mpi_${axis}2 PROPERTY LABELS sanity impls drift_kinetic mpi)
+  set_property(TEST ${test}_mpi_${axis}2 PROPERTY RESOURCE_LOCK "drift_kinetic")
+endforeach()
+# An inexact preconditioner, the inner KSP stops at the iteration limit.
+add_test(NAME ${test}_inexact COMMAND ${MPI_DIR}/bin/mpiexec -np 1 ./${test}.out -npc_ksp_max_it 2)
+set_property(TEST ${test}_inexact PROPERTY LABELS sanity impls drift_kinetic)
+set_property(TEST ${test}_inexact PROPERTY RESOURCE_LOCK "drift_kinetic")
+# The steps of the preconditioner without NGMRES, one push per iteration.
+add_test(NAME ${test}_quasi_newton COMMAND ${MPI_DIR}/bin/mpiexec -np 1 ./${test}.out -quasi_newton)
+set_property(TEST ${test}_quasi_newton PROPERTY LABELS sanity impls drift_kinetic)
+set_property(TEST ${test}_quasi_newton PROPERTY RESOURCE_LOCK "drift_kinetic")

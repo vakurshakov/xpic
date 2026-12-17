@@ -94,6 +94,7 @@ set(algorithms
   src/algorithms/drift_kinetic_push.cpp
   src/algorithms/implicit_esirkepov.cpp
   src/algorithms/implicit_drift_kinetic.cpp
+  src/algorithms/mass_matrix.cpp
 )
 
 set(diagnostics

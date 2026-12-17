@@ -65,15 +65,21 @@ PetscErrorCode PushStatistics::finish(const PushStatistics& local, MPI_Comm comm
 
 AdaptiveSubstepping::AdaptiveSubstepping(PetscReal dt, PetscReal charge_weight,
   PetscReal particle_weight, PetscInt max_depth, PushStatistics& stats,
-  PetscInt phase_push, PetscInt phase_decompose)
+  PetscInt phase_push, PetscInt phase_decompose, bool with_response)
   : dt(dt),
     charge_weight(charge_weight),
     particle_weight(particle_weight),
     max_depth(max_depth),
     stats(stats),
     phase_push(phase_push),
-    phase_decompose(phase_decompose)
+    phase_decompose(phase_decompose),
+    with_response(with_response)
 {
+}
+
+const PetscReal* AdaptiveSubstepping::get_response() const
+{
+  return &response[0][0];
 }
 
 void AdaptiveSubstepping::process(PointByField& current,
@@ -84,6 +90,7 @@ void AdaptiveSubstepping::process(PointByField& current,
   step.particles = 1;
   PointByField trial(current);
   leaves.clear();
+  std::fill_n(&response[0][0], 9, 0);
 
   // Discard the entire trial before depositing any source if a leaf is invalid.
   bool valid = advance(0, 1, trial, previous, 0, push, util, step);
@@ -109,6 +116,7 @@ void AdaptiveSubstepping::process(PointByField& current,
   }
   else {
     step.invalid_particles = 1;
+    std::fill_n(&response[0][0], 9, 0);
   }
   stats.merge(step);
 }
@@ -140,10 +148,10 @@ bool AdaptiveSubstepping::advance(PetscReal begin, PetscReal end,
     std::isfinite(push.get_FRk()) && std::isfinite(push.get_FVk());
   for (Axis a : {X, Y, Z})
     valid = valid && std::isfinite(finish.r[a]);
-  if (!valid)
-    return false;
 
-  if (!converged && depth < max_depth) {
+  // A diverging Picard iterate may leave the stencil, it is bisected as a
+  // nonconverged one.
+  if ((!valid || !converged) && depth < max_depth) {
     const PetscReal half = begin + 0.5 * (end - begin);
     if (!(begin < half && half < end))
       return false;
@@ -154,12 +162,16 @@ bool AdaptiveSubstepping::advance(PetscReal begin, PetscReal end,
     finish = mid;
     return advance(half, end, finish, mid, depth + 1, push, util, step);
   }
+  if (!valid)
+    return false;
 
   if (!converged) {
     step.leaf_failures++;
     step.max_leaf_residue_r = std::max(step.max_leaf_residue_r, push.get_FRk());
     step.max_leaf_residue_v = std::max(step.max_leaf_residue_v, push.get_FVk());
   }
+  if (with_response)
+    push.add_response(h, charge_weight, response);
   leaves.push_back({begin, end, start, finish});
   return true;
 }
